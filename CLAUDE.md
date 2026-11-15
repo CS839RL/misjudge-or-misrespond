@@ -33,16 +33,16 @@ the exact fall from a saved simulator state with the estimate corrected — and
 (4) does a fix chosen from that diagnosis (sensing-side vs acting-side) beat simply
 widening the randomization range.
 
-## 2. Current status (2026-11-14)
+## 2. Current status (2026-11-15)
 
 - Proposal written and reviewed. Review found issues that are now **agreed revisions**
   (see §4 and `docs/02_review_and_revisions.md`). The proposal PDF itself has not yet been
   updated — Sections 3.4, 3.5, 5, 6 need edits.
 - Simulator chosen: **MuJoCo Playground (MJX/JAX)**, Go1 joystick flat-terrain env.
-- **M0 in progress** (`progress.md`): repo, pinned deps, env inspection
-  (`scripts/inspect_env.py` → all env VERIFY items resolved against the installed version),
-  env-contract tests, stock-PPO train/eval scripts and the Colab smoke notebook exist and run
-  on the Mac (CPU). Remaining for M0: the full stock training run on a Colab GPU.
+- **M0 done** except the γ / network decisions (`progress.md`): stock Go1 policy trains on a Colab
+  T4 and walks; GPU determinism smoke test is bitwise-equal.
+- **M1 in progress:** friction region sampler + per-episode friction DR done and tested; remaining
+  M1 items in `progress.md`.
 
 ## 3. Locked decisions
 
@@ -175,6 +175,11 @@ Tests: `uv run pytest` (env contract tests take ~20 s on CPU).
 - **Stock DR is not "one property":** it randomizes floor μ U(0.4, 1.0), torso mass ±1 kg,
   all link masses ×U(0.9, 1.1), CoM, joint offsets, joint friction, armature. Replace it.
   It is also sampled **once per env at wrapper construction** — not per episode (`docs/06` Q18).
+  Our replacement, `drdiag.envs.friction`, changes only floor μ and resamples it every episode; μ
+  lives in `state.info["friction_mu"]`, so saved states carry it.
+- **Auto-reset keeps `info` (verified):** Playground's default auto-reset restores a cached first
+  `data`/`obs` per env and leaves `info` as it was. Anything that must change per episode has to be
+  handled above the auto-reset wrapper.
 - **Replay needs the obs normalizer:** Brax PPO trains with `normalize_observations=True`;
   the normalizer statistics are part of the params and must be applied at replay.
 - **Budget accounting:** fine-tuned policies include their pretraining steps.

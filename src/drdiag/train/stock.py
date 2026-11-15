@@ -22,6 +22,9 @@ from ml_collections import config_dict
 from mujoco_playground import registry, wrapper
 from mujoco_playground.config import locomotion_params
 
+from drdiag.envs import friction
+from drdiag.envs.samplers import RegionSampler
+
 _VERSION_PKGS = ("playground", "jax", "jaxlib", "mujoco", "mujoco-mjx", "brax", "flax")
 
 
@@ -77,10 +80,15 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
     params = ppo_cfg.to_dict()
     network_kwargs = params.pop("network_factory")
     num_eval_envs = params.pop("num_eval_envs", 128)
-    if run_cfg.get("domain_randomization") == "stock":
+    dr = run_cfg.get("domain_randomization")
+    wrap_env_fn = wrapper.wrap_for_brax_training
+    if dr == "stock":
         params["randomization_fn"] = registry.get_domain_randomizer(env_name)
-    elif run_cfg.get("domain_randomization") not in (None, "none"):
-        raise ValueError(f"unknown domain_randomization: {run_cfg.get('domain_randomization')}")
+    elif isinstance(dr, dict) and dr.get("type") == "friction_regions":
+        # Floor friction only, resampled per episode; all other stock DR off (docs/06 Q7, Q18).
+        wrap_env_fn = functools.partial(friction.wrap_for_training, sampler=RegionSampler.from_config(dr))
+    elif dr not in (None, "none"):
+        raise ValueError(f"unknown domain_randomization: {dr}")
 
     progress_path = run_dir / "progress.jsonl"
     t0 = time.monotonic()
@@ -95,7 +103,7 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
     make_inference_fn, final_params, _ = ppo.train(
         environment=env,
         eval_env=eval_env,
-        wrap_env_fn=wrapper.wrap_for_brax_training,
+        wrap_env_fn=wrap_env_fn,
         network_factory=functools.partial(ppo_networks.make_ppo_networks, **network_kwargs),
         seed=run_cfg["seed"],
         progress_fn=progress,

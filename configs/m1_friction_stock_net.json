@@ -1,0 +1,14 @@
+{
+  "run_name": "m1_friction_stock_net",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {"impl": "jax"},
+  "ppo_overrides": {},
+  "domain_randomization": {
+    "type": "friction_regions",
+    "train_range": [0.2, 1.2],
+    "hole": [0.45, 0.55],
+    "rare_band": [0.9, 1.0],
+    "rho_rare": 0.05
+  },
+  "seed": 0
+}

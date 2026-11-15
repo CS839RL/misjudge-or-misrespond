@@ -25,13 +25,23 @@ Goal: falls in rare/hole/beyond frequent enough to study (tens–hundreds per po
 universal.
 
 Implementation notes:
-- **Verified (M0):** the DR function signature is `randomize(mjx_model, rng_batch) -> (model_v,
-  in_axes)`. Brax/Playground call it **once per env when the training wrapper is built**
-  (`BraxDomainRandomizationVmapWrapper.__init__`); auto-reset does *not* re-sample. So each of the
-  `num_envs` envs keeps one θ for the whole run, and region densities are realised as a fixed
-  split of envs. Whether to keep this or re-sample per episode is `06` Q18.
-- The stock Go1 DR also randomizes masses, CoM, joint offsets, joint friction and armature; our
-  DR function **replaces** it (Q7 decides what, if anything, to keep).
+- **Verified (M0):** the stock DR function `randomize(mjx_model, rng_batch) -> (model_v, in_axes)`
+  is called **once per env when the training wrapper is built**
+  (`BraxDomainRandomizationVmapWrapper.__init__`); auto-reset does *not* re-sample.
+- **Implemented (M1, default pending team confirmation of `06` Q18):** `drdiag.envs.samplers.RegionSampler`
+  (piecewise-uniform, exact sampling) + `drdiag.envs.friction`, which **resamples μ every episode**.
+  μ is stored in `state.info["friction_mu"]` (its key in `"friction_rng"`); `FrictionVmapWrapper`
+  builds each env's model with the floor friction set from the state, and `ResampleOnDone` draws a
+  new μ wherever an episode ended. A saved `State` therefore carries its own μ. Use
+  `friction.wrap_for_training` as ppo.train's `wrap_env_fn`; `FrictionVmapWrapper.reset_at` resets at
+  given μ values (evaluation grids). Config: `"domain_randomization": {"type": "friction_regions", …}`.
+- **Verified (M1): Playground's auto-reset** (`full_reset=False`, the default) restarts an env from
+  its **cached first state** and **does not reset `info`**. So the initial pose is fixed per env for
+  the whole run, and per-episode resampling must sit above the auto-reset (where the final `done`,
+  time limit included, is visible). Tests: `tests/test_friction_dr.py`.
+- The stock Go1 DR also randomizes masses, CoM, joint offsets, joint friction and armature; the
+  friction DR **replaces** it entirely (everything else nominal; sensor noise is env config and stays
+  on — default pending team confirmation of `06` Q7).
 - Log the sampled θ per episode; evaluation runs use fixed θ grids, not the sampler.
 - **Friction:** MuJoCo combines two geoms' friction by **max** unless `priority` differs. The stock
   scene's floor has `priority="1"` (feet 0), so the floor's `geom_friction[floor, 0]` is the

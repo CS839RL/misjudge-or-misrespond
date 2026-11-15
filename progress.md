@@ -42,7 +42,9 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 - [ ] Decide: other stock DR on/off (06 Q7), DR per env vs per episode (06 Q18), fall definition (06 Q17), plus γ (Q5) and network (Q20)
   — all built as config options; agree before M3 pilot training, freeze before M6. Recommendations for
   the team: "M1 Settings: Recommendations" doc (https://claude.ai/artifact/Lgd3cgKwh1MwaZ3nUPreDJ), 2026-11-15
-- [ ] Friction region sampler (common / rare / hole) replacing the stock DR; unit test: histogram matches spec
+- [x] Friction region sampler (common / rare / hole) replacing the stock DR; unit test: histogram matches spec — `drdiag.envs.samplers`, `tests/test_samplers.py`, 2026-11-15
+- [x] Per-episode friction DR (μ in `state.info`, all other stock DR off): `drdiag.envs.friction`; tests: simulator contact friction = stored μ, resampled exactly at episode ends, deterministic (`tests/test_friction_dr.py`); no CPU slowdown vs stock DR; tiny training run works with `configs/m1_friction_stock_net.json` — 2026-11-15
+- [ ] Friction ranges are pilot placeholders (03 §1: train [0.2, 1.2], hole [0.45, 0.55], rare [0.9, 1.0], ρ_rare 0.05) — tune in M3 (06 Q3)
 - [ ] Floor priority kept; slip vs μ measured and monotonic
 - [ ] Actor obs without base linear velocity (45-d per step)
 - [ ] History-stacking wrapper (H configurable)
@@ -104,6 +106,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — M1 started with the recommended defaults. Friction region sampler and per-episode
+  friction DR implemented and tested. Found that Playground's auto-reset keeps `info` and restarts from
+  a cached first state, so resampling sits above it. 25/25 tests pass on Mac CPU.
 - **2026-11-15** — Stock Go1 policy trained on a Colab T4 (~51 min for 206.4M steps, 8192 envs fit
   in 15 GB) and walks (0/64 falls, vx 0.97 for a 1.0 command). GPU determinism smoke test bitwise-equal.
   Colab runs Python 3.13 (Mac: 3.12). Colab's preinstalled CUDA-13 jax plugin caused a harmless

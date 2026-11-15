@@ -76,6 +76,9 @@ uv run python scripts/m0_train_stock.py --config configs/m0_stock_go1.json --run
 # ... or the full run (GPU only; 200M steps)
 uv run python scripts/m0_train_stock.py --config configs/m0_stock_go1.json --run_dir runs/m0_stock_go1
 
+# Same stock network, trained with our friction randomization (common / rare / hole regions)
+uv run python scripts/m0_train_stock.py --config configs/m1_friction_stock_net.json --run_dir runs/m1_friction --tiny
+
 # Walking check + determinism smoke test -> <run_dir>/m0_eval.json
 uv run python scripts/m0_eval_stock.py --run_dir runs/tiny
 ```
