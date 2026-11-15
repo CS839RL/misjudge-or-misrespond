@@ -39,7 +39,9 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 
 ## M1 — Env modifications
 
-- [ ] Decide: other stock DR on/off (06 Q7), DR per env vs per episode (06 Q18), fall definition (06 Q17)
+- [ ] Decide: other stock DR on/off (06 Q7), DR per env vs per episode (06 Q18), fall definition (06 Q17), plus γ (Q5) and network (Q20)
+  — all built as config options; agree before M3 pilot training, freeze before M6. Recommendations for
+  the team: "M1 Settings: Recommendations" doc (https://claude.ai/artifact/Lgd3cgKwh1MwaZ3nUPreDJ), 2026-11-15
 - [ ] Friction region sampler (common / rare / hole) replacing the stock DR; unit test: histogram matches spec
 - [ ] Floor priority kept; slip vs μ measured and monotonic
 - [ ] Actor obs without base linear velocity (45-d per step)
