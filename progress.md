@@ -45,7 +45,7 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 - [x] Friction region sampler (common / rare / hole) replacing the stock DR; unit test: histogram matches spec — `drdiag.envs.samplers`, `tests/test_samplers.py`, 2026-11-15
 - [x] Per-episode friction DR (μ in `state.info`, all other stock DR off): `drdiag.envs.friction`; tests: simulator contact friction = stored μ, resampled exactly at episode ends, deterministic (`tests/test_friction_dr.py`); no CPU slowdown vs stock DR; tiny training run works with `configs/m1_friction_stock_net.json` — 2026-11-15
 - [ ] Friction ranges are pilot placeholders (03 §1: train [0.2, 1.2], hole [0.45, 0.55], rare [0.9, 1.0], ρ_rare 0.05) — tune in M3 (06 Q3)
-- [~] Floor priority kept (wrapper refuses a floor without top priority) and contact friction = set μ (test) — 2026-11-15. Walking slip vs μ: `scripts/m1_env_checks.py` ready; **run it on the stock policy** (shove / tilted-gravity physics checks don't isolate sliding, docs/03 §3)
+- [x] Floor priority kept (wrapper refuses a floor without top priority) and contact friction = set μ (test). Walking slip vs μ **monotonic** on the stock policy (Colab T4, 32 envs/μ, 10 s, vx 1.0): stance slip 0.059 m/s at μ 1.2 → 0.074 at 0.5 → 0.12 at 0.3 → 0.19 at 0.2 → 0.52 at 0.1 (`MyDrive/drdiag_runs/m0_stock_go1/m1_env_checks.json`) — 2026-11-15
 - [x] Actor obs without base linear velocity (45-d per step) — `drdiag.envs.go1.ActorObsWrapper`; `make_env` is bit-identical to stock without obs/fall config (tests) — 2026-11-15
 - [x] History-stacking wrapper (H configurable), oldest first; doesn't leak across auto-resets (test) — 2026-11-15
 - [x] Fall termination per Q17 default (height < 0.15 m or tilt > 60°), drives the env's termination penalty; tests at threshold poses; never fires on a standing robot — 2026-11-15
@@ -107,6 +107,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — Slip vs μ monotonic on the stock policy. Friction barely matters above μ ≈ 0.5,
+  and the stock policy (trained 0.4–1.0) doesn't fall at 0.3, so the placeholder hole / rare band
+  likely sit where nothing happens (06 Q3). Waiting on height/tilt percentiles to calibrate the fall rule.
 - **2026-11-15** — M1: actor obs (no linvel) + history, height/tilt fall rule, state save/restore and
   `configs/m1_friction_h15.json` (tiny run trains, evals, replays bitwise on CPU). 40/40 tests on CPU.
   Remaining M1: run `scripts/m1_env_checks.py` on the stock policy (needs its run dir from Drive).
