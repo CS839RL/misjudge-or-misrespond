@@ -11,9 +11,9 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 
 ## Admin / team
 
-- [~] Private Git remote created: github.com/fluorspar20/misjudge-or-misrespond — 2026-11-14; teammates not yet added
+- [x] Private Git remote created: github.com/fluorspar20/misjudge-or-misrespond — 2026-11-14; teammates added as collaborators 2026-11-15
 - [ ] Colab: `GITHUB_TOKEN` secret set up (read-only, fine-grained)
-- [ ] CHTC account with GPU Lab access (`+WantGPULab`) for each member who runs jobs
+- [~] CHTC account with GPU Lab access (`+WantGPULab`) for each member who runs jobs — Amogh has access (2026-11-15)
 - [ ] Pick the CHTC GPU model used for all fall collection + replay (`condor_status -compact -constraint 'TotalGpus > 0'`)
 - [ ] Property ownership decided (06 Q1)
 - [ ] Proposal PDF revised: §3.4, §3.5, §4 H4, §5, §6 (02 "Proposal edits"), τ_probe / τ_agree (06 Q4), H3 rationale (06 Q9)
@@ -57,12 +57,13 @@ fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrat
 
 ## M2 — Policy with interventions + determinism tests
 
-- [ ] MLP-H Flax policy exposing all activations + `intervention` argument; plugged into Brax PPO
-- [ ] Test: intervention no-op (h' = h) bit-identical to unpatched
-- [ ] Test: bitwise replay (same state + keys → same trajectory, twice)
-- [ ] Test: save/load round trip
-- [ ] Test: replaying a recorded fall without intervention → fall at the same step
-- [ ] All determinism tests pass on Colab GPU
+- [x] MLP-H Flax policy exposing all activations + `intervention` argument; plugged into Brax PPO — `drdiag.policies.mlp_history` + `interventions` (replace / set_along / swap_component). Same parameter tree as Brax's network; init, outputs, gradients and actions bit-identical to Brax (`tests/test_policy.py`); `drdiag.train.stock` trains with it (tiny run trains + reloads); the M0 params load unchanged — 2026-11-15
+- [x] Test: intervention no-op (h' = h) bit-identical to unpatched — every layer, single forward pass and closed-loop rollout, Mac CPU — 2026-11-15
+- [x] Test: bitwise replay (same state + keys → same trajectory, twice) — mean and sampled actions, Mac CPU — 2026-11-15
+- [x] Test: save/load round trip — State (state_io) + params (brax) saved at step k, loaded, continued → bitwise equal, Mac CPU — 2026-11-15
+- [x] Test: replaying a recorded fall without intervention → fall at the same step — Mac CPU — 2026-11-15
+  (all five in `drdiag.analysis.determinism`, run by `tests/test_determinism.py` and `scripts/m2_determinism.py`; a replay with the wrong step offset is detected)
+- [ ] All determinism tests pass on Colab GPU — `notebooks/01_m2_determinism.ipynb` (M0 policy + random-init H = 15)
 - [ ] CHTC container (pinned image, Menagerie baked in) + submit template in `scripts/chtc/`
 - [ ] All determinism tests pass on the chosen CHTC GPU model
 
@@ -108,6 +109,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — M2 started. MLP-H policy network with activations + interventions, bit-identical to
+  Brax's network (the M0 params load unchanged); rollout/replay helper; the five determinism checks
+  pass on Mac CPU (57/57 tests). Next: run `notebooks/01_m2_determinism.ipynb` on Colab, then CHTC.
 - **2026-11-15** — M1 done. Fall thresholds 0.15 m / 60° calibrated on the stock policy (0 false
   positives over μ 0.2–1.2). Next: M2.
 - **2026-11-15** — Slip vs μ monotonic on the stock policy. Friction barely matters above μ ≈ 0.5,

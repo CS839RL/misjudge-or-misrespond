@@ -1,4 +1,8 @@
-"""Train / reload a Go1 policy with Brax PPO (stock network; env built by drdiag.envs.go1).
+"""Train / reload a Go1 policy with Brax PPO (env built by drdiag.envs.go1).
+
+The policy network is `drdiag.policies.mlp_history` (activations + interventions). It is
+bit-identical to Brax's stock network and has the same parameter tree, so runs trained before
+M2 with the stock network (e.g. the M0 run) load and behave unchanged.
 
 A run directory holds `config.json` (everything needed to reproduce it), `params.pkl` (final
 Brax params: normalizer, policy, value) and `progress.jsonl`. Orbax step checkpoints go in
@@ -23,6 +27,7 @@ from mujoco_playground.config import locomotion_params
 from drdiag import provenance
 from drdiag.envs import friction, go1
 from drdiag.envs.samplers import RegionSampler
+from drdiag.policies import mlp_history
 
 def resolve_configs(run_cfg: dict) -> tuple[config_dict.ConfigDict, config_dict.ConfigDict]:
     """Stock env + PPO configs with the run's overrides applied."""
@@ -39,7 +44,7 @@ def resolve_configs(run_cfg: dict) -> tuple[config_dict.ConfigDict, config_dict.
 def make_networks(env, ppo_cfg: config_dict.ConfigDict) -> ppo_networks.PPONetworks:
     """Same network construction as ppo.train uses internally."""
     normalize = running_statistics.normalize if ppo_cfg.normalize_observations else (lambda x, y: x)
-    return ppo_networks.make_ppo_networks(
+    return mlp_history.make_ppo_networks(
         env.observation_size, env.action_size, preprocess_observations_fn=normalize, **ppo_cfg.network_factory
     )
 
@@ -91,7 +96,7 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
         environment=env,
         eval_env=eval_env,
         wrap_env_fn=wrap_env_fn,
-        network_factory=functools.partial(ppo_networks.make_ppo_networks, **network_kwargs),
+        network_factory=functools.partial(mlp_history.make_ppo_networks, **network_kwargs),
         seed=run_cfg["seed"],
         progress_fn=progress,
         save_checkpoint_path=str(run_dir / "checkpoints"),
@@ -104,13 +109,22 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
     return run_dir
 
 
-def load_run(run_dir: str | Path) -> tuple[Any, Callable, dict]:
-    """Returns (env, deterministic inference fn, config record) for a trained run."""
+def load_networks(run_dir: str | Path) -> tuple[Any, ppo_networks.PPONetworks, Any, dict]:
+    """Returns (env, networks, params, config record) for a trained run. params = (normalizer, policy, value)."""
     run_dir = Path(run_dir)
     record = json.loads((run_dir / "config.json").read_text())
     env_cfg, ppo_cfg = resolve_configs(record["run_cfg"])
     env = go1.make_env(record["run_cfg"]["env_name"], env_cfg, record["run_cfg"])
     networks = make_networks(env, ppo_cfg)
     params = brax_model.load_params(str(run_dir / "params.pkl"))
-    policy = ppo_networks.make_inference_fn(networks)(params, deterministic=True)
+    return env, networks, params, record
+
+
+def load_run(run_dir: str | Path) -> tuple[Any, Callable, dict]:
+    """Returns (env, deterministic policy, config record) for a trained run.
+
+    policy(obs, key, intervention=None) -> (action, {"activations": ...}) (mlp_history.make_inference_fn).
+    """
+    env, networks, params, record = load_networks(run_dir)
+    policy = mlp_history.make_inference_fn(networks)(params, deterministic=True)
     return env, policy, record

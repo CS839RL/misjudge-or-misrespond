@@ -37,7 +37,7 @@ so `git` and network access are needed once per environment.
 
    ```bash
    uv run pytest -m "not slow"   # quick subset, under a minute
-   uv run pytest                 # everything, ~5 min on an M1 (mostly compilation)
+   uv run pytest                 # everything, ~6 min on an M1 (mostly compilation)
    ```
 
 ### Linux with an NVIDIA GPU
@@ -54,8 +54,10 @@ Open [`notebooks/00_colab_smoke.ipynb`](notebooks/00_colab_smoke.ipynb) on a GPU
 setup: create a fine-grained, read-only GitHub token for this repo (Contents: read) and add it as a
 Colab secret named `GITHUB_TOKEN` (key icon in the left sidebar), with notebook access enabled.
 
-The notebook clones the repo, installs it, runs the tests on the GPU, trains and evaluates the
-stock policy (saving to Google Drive) and renders a video.
+`00_colab_smoke.ipynb` clones the repo, installs it, runs the tests on the GPU, trains and evaluates
+the stock policy (saving to Google Drive) and renders a video.
+[`notebooks/01_m2_determinism.ipynb`](notebooks/01_m2_determinism.ipynb) runs the M2 determinism
+checks on the GPU with that policy.
 
 ### CHTC
 
@@ -88,7 +90,14 @@ uv run python scripts/m0_eval_stock.py --run_dir runs/tiny
 
 # Slip vs friction and fall-rule calibration for a trained policy -> <run_dir>/m1_env_checks.json
 uv run python scripts/m1_env_checks.py --run_dir runs/m0_stock_go1
+
+# M2 determinism checks (replay twice, no-op intervention, save/load, fall replay) -> JSON; GPU for real
+uv run python scripts/m2_determinism.py --run_dir runs/m0_stock_go1
+uv run python scripts/m2_determinism.py --config configs/m1_friction_h15.json --envs_per_mu 2 --seconds 2  # CPU, ~2 min
 ```
+
+Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
+`intervention` argument patches a layer inside the forward pass (`drdiag.policies.interventions`).
 
 Every run is defined by a config in `configs/` and writes `config.json` (with versions and git
 commit), `params.pkl`, `progress.jsonl` and `checkpoints/` into its run directory.

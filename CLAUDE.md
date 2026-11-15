@@ -43,8 +43,9 @@ widening the randomization range.
   T4 and walks; GPU determinism smoke test is bitwise-equal.
 - **M1 done** (`progress.md`): friction sampler + per-episode friction DR, actor obs (no linvel)
   + history, calibrated height/tilt fall rule, state save/restore; slip rises monotonically as μ
-  drops. Friction-range data for Q3 in `docs/06`. Next: M2 (policy with interventions,
-  determinism tests on GPU).
+  drops. Friction-range data for Q3 in `docs/06`.
+- **M2 in progress:** MLP-H policy with activations + interventions (`drdiag.policies`), bit-identical
+  to Brax's network; determinism checks pass on CPU. Next: Colab GPU, then CHTC container + GPU run.
 
 ## 3. Locked decisions
 
@@ -134,7 +135,7 @@ runs/          gitignored; local run dirs (config.json, params.pkl, checkpoints/
 ```
 
 Setup: `uv sync --extra dev` (Mac, CPU jax); on Colab/CHTC `pip install -e ".[cuda,dev]"`.
-Tests: `uv run pytest` (~5 min on the M1 CPU, mostly JIT compiles); `uv run pytest -m "not slow"`
+Tests: `uv run pytest` (~6 min on the M1 CPU, mostly JIT compiles); `uv run pytest -m "not slow"`
 for the quick subset.
 
 ## 7. Conventions
@@ -165,7 +166,10 @@ for the quick subset.
 - **Patching once is not patching.** History stacking recomputes the estimate next step;
   GRU hidden state carries the old one. Re-apply the intervention every step.
 - **Intervention no-op test:** patching with the activation's own value must reproduce the
-  unpatched rollout exactly.
+  unpatched rollout exactly (`drdiag.analysis.determinism`, every layer). Interventions on an unknown
+  layer name raise instead of silently patching nothing.
+- **Replay action keys:** the action key at global step t is `fold_in(act_key, t)`; a replay from a
+  State saved at step k must pass `t0=k` (`drdiag.analysis.replay`), or sampled actions differ.
 - **Observation leakage (verified):** the stock actor obs `state` (48-d) starts with the
   noisy **local base linear velocity** (dims 0:3) — strip it. Layout: linvel 0:3, gyro 3:6,
   gravity 6:9, joint pos − default 9:21, joint vel 21:33, last action 33:45, command 45:48.

@@ -87,6 +87,15 @@ With `intervention=None` the output must be bit-identical to the plain network (
   keeps `info` — so history never leaks across episodes (tested). Config: `"obs": {"strip_linvel":
   true, "history_len": H}`. `drdiag.envs.go1.make_env` builds the env for training, eval and replay
   alike; without `obs`/`fall` config sections it is bit-identical to the stock env (tested).
+- **Implemented (M2):** `drdiag.policies.mlp_history`. Layers named `input` (normalised obs), `h0`..`hK`
+  (post-nonlinearity) and `logits` (tanh-normal loc + pre-softplus scale). `forward(networks, params,
+  obs, intervention)` → (deterministic action, activations); `make_inference_fn` gives Brax-style
+  policies `policy(obs, key, intervention=None)` that also return activations. Same parameter tree and
+  ops as Brax's MLP, so with no intervention init / outputs / gradients / actions are bit-identical to
+  Brax (tested) and pre-M2 runs load unchanged. Interventions (`drdiag.policies.interventions`) are
+  pytrees (layer + function static, arrays as args, optional per-step time axis): `replace` (whole
+  layer / no-op test), `set_along` (Variant A), `swap_component` (§5 targeted patch, Variant B).
+  Swish + tanh-normal kept (06 Q20 default).
 
 ## 3. Evaluation rollouts and falls
 
