@@ -11,7 +11,7 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 
 ## Admin / team
 
-- [ ] Private Git remote (GitHub or UW GitLab) created; all three members have access
+- [~] Private Git remote created: github.com/fluorspar20/misjudge-or-misrespond — 2026-11-14; teammates not yet added
 - [ ] Colab: `GITHUB_TOKEN` secret set up (read-only, fine-grained)
 - [ ] CHTC account with GPU Lab access (`+WantGPULab`) for each member who runs jobs
 - [ ] Pick the CHTC GPU model used for all fall collection + replay (`condor_status -compact -constraint 'TotalGpus > 0'`)
@@ -28,7 +28,7 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 - [x] Env-contract tests (`tests/test_env_contract.py`) pass on Mac CPU — 9/9, 2026-11-14
 - [x] Stock-PPO train/eval code: `src/drdiag/train/stock.py`, `scripts/m0_train_stock.py`, `scripts/m0_eval_stock.py` — tiny run trains/saves/reloads on CPU — 2026-11-14
 - [x] Determinism smoke test bitwise-equal on Mac CPU (rollout twice; save/restore round trip) — 2026-11-14
-- [ ] Repo pushed to the remote; Colab notebook can clone it
+- [~] Repo pushed to the remote (github.com/fluorspar20/misjudge-or-misrespond, private) — 2026-11-14; Colab clone not yet tested
 - [ ] `notebooks/00_colab_smoke.ipynb`: env-contract tests pass on Colab GPU (record GPU model)
 - [ ] Stock Go1 policy trained on Colab GPU (record GPU, wall time, `num_envs` used)
 - [ ] `m0_eval.json`: stock policy walks (fall rate ≈ 0, forward velocity tracks the command)
