@@ -28,11 +28,11 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 - [x] Env-contract tests (`tests/test_env_contract.py`) pass on Mac CPU — 9/9, 2026-11-14
 - [x] Stock-PPO train/eval code: `src/drdiag/train/stock.py`, `scripts/m0_train_stock.py`, `scripts/m0_eval_stock.py` — tiny run trains/saves/reloads on CPU — 2026-11-14
 - [x] Determinism smoke test bitwise-equal on Mac CPU (rollout twice; save/restore round trip) — 2026-11-14
-- [~] Repo pushed to the remote (github.com/fluorspar20/misjudge-or-misrespond, private) — 2026-11-14; Colab clone not yet tested
-- [ ] `notebooks/00_colab_smoke.ipynb`: env-contract tests pass on Colab GPU (record GPU model)
-- [ ] Stock Go1 policy trained on Colab GPU (record GPU, wall time, `num_envs` used)
-- [ ] `m0_eval.json`: stock policy walks (fall rate ≈ 0, forward velocity tracks the command)
-- [ ] Determinism smoke test bitwise-equal on Colab GPU
+- [x] Repo pushed to the remote (github.com/fluorspar20/misjudge-or-misrespond, private); Colab notebook clones it — 2026-11-15
+- [x] `notebooks/00_colab_smoke.ipynb`: env-contract tests pass on Colab GPU — 9/9 on Tesla T4 (Python 3.13.16, driver 580.82.07), 2026-11-15
+- [x] Stock Go1 policy trained on Colab GPU — Tesla T4, stock config (`num_envs` 8192), 206.4M steps in 3090 s (~51 min), final eval reward 28.64; run dir `MyDrive/drdiag_runs/m0_stock_go1` — 2026-11-15
+- [x] `m0_eval.json`: stock policy walks — fall rate 0/64 over 10 s, mean vx 0.973 for command 1.0 (mean |error| 0.043); video looks normal — 2026-11-15
+- [x] Determinism smoke test bitwise-equal on Colab GPU — Tesla T4, `impl="jax"` + `--xla_gpu_deterministic_ops=true`: rollout twice and save/restore at step 100 both 0 mismatched leaves — 2026-11-15
 - [ ] Decide γ (06 Q5) and activation/distribution (06 Q20)
 
 **Done when:** stock Go1 policy trains on a Colab GPU and walks; all VERIFY items for the env resolved.
@@ -102,6 +102,11 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — Stock Go1 policy trained on a Colab T4 (~51 min for 206.4M steps, 8192 envs fit
+  in 15 GB) and walks (0/64 falls, vx 0.97 for a 1.0 command). GPU determinism smoke test bitwise-equal.
+  Colab runs Python 3.13 (Mac: 3.12). Colab's preinstalled CUDA-13 jax plugin caused a harmless
+  "PJRT_Api already exists" error; the notebook now uninstalls it. All M0 checks pass; only the γ
+  (Q5) / activation (Q20) decisions remain. Next: M1 decisions (Q7, Q17, Q18), then the friction sampler.
 - **2026-11-14** — M0 started. Found that `playground` ≥ 1.0 on PyPI is a PyTorch rewrite without
   Go1; first pinned the JAX `rss2025` subpackage + brax `main` from git, then switched to all-PyPI
   pins (playground 0.2.0, brax 0.14.2, jax 0.9.2, mujoco 3.6.0; docs/04). Env facts verified and
