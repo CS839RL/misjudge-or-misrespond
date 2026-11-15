@@ -49,11 +49,11 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 - [x] Actor obs without base linear velocity (45-d per step) — `drdiag.envs.go1.ActorObsWrapper`; `make_env` is bit-identical to stock without obs/fall config (tests) — 2026-11-15
 - [x] History-stacking wrapper (H configurable), oldest first; doesn't leak across auto-resets (test) — 2026-11-15
 - [x] Fall termination per Q17 default (height < 0.15 m or tilt > 60°), drives the env's termination penalty; tests at threshold poses; never fires on a standing robot — 2026-11-15
-- [ ] Calibrate fall thresholds from the stock policy's walking (`scripts/m1_env_checks.py`)
+- [x] Calibrate fall thresholds from the stock policy's walking — kept 0.15 m / 60°: 0 false positives over μ 0.2–1.2 (walking ≥ 0.264 m, ≤ 10.7°); flags a 0.02 m collapse the stock rule misses at μ 0.1 (`m1_env_checks.json`, Colab T4) — 2026-11-15
 - [x] State + key save/restore helpers — `drdiag.envs.state_io`; restore-and-continue bitwise identical through the full env chain; refuses other versions / device kind (tests). Normalizer stays in params.pkl — 2026-11-15
 
 **Done when:** sampler histogram matches spec (unit test); slip increases monotonically as μ drops;
-fall termination fires on base contact.
+fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrated height/tilt rule, 06 Q17).
 
 ## M2 — Policy with interventions + determinism tests
 
@@ -76,6 +76,7 @@ fall termination fires on base contact.
 - [ ] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3)
 - [ ] Evaluation sweep over the μ grid → `episodes` parquet table
 - [ ] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table
+- [ ] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule still 0 false positives on walking robots
 
 **Done when:** fall-rate vs μ curve shows elevated falls in rare/hole/beyond and low falls in common;
 ≥ 50 falls collected in each of hole and beyond.
@@ -107,6 +108,8 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — M1 done. Fall thresholds 0.15 m / 60° calibrated on the stock policy (0 false
+  positives over μ 0.2–1.2). Next: M2.
 - **2026-11-15** — Slip vs μ monotonic on the stock policy. Friction barely matters above μ ≈ 0.5,
   and the stock policy (trained 0.4–1.0) doesn't fall at 0.3, so the placeholder hole / rare band
   likely sit where nothing happens (06 Q3). Waiting on height/tilt percentiles to calibrate the fall rule.

@@ -41,9 +41,10 @@ widening the randomization range.
 - Simulator chosen: **MuJoCo Playground (MJX/JAX)**, Go1 joystick flat-terrain env.
 - **M0 done** except the γ / network decisions (`progress.md`): stock Go1 policy trains on a Colab
   T4 and walks; GPU determinism smoke test is bitwise-equal.
-- **M1 in progress:** friction sampler + per-episode friction DR, actor obs (no linvel) + history,
-  height/tilt fall rule, and state save/restore are implemented and tested on CPU. Remaining: run
-  `scripts/m1_env_checks.py` on the stock policy (slip vs μ, fall-threshold calibration).
+- **M1 done** (`progress.md`): friction sampler + per-episode friction DR, actor obs (no linvel)
+  + history, calibrated height/tilt fall rule, state save/restore; slip rises monotonically as μ
+  drops. Friction-range data for Q3 in `docs/06`. Next: M2 (policy with interventions,
+  determinism tests on GPU).
 
 ## 3. Locked decisions
 
@@ -175,7 +176,7 @@ for the quick subset.
   and the stock flat scene is "feetonly" — the trunk has collisions disabled and *cannot*
   touch the floor. "Base touches ground" needs a scene change or a height/tilt rule
   (`docs/06` Q17). Use one definition everywhere — the run config's `"fall"` section, applied by
-  `make_env` (default: height/tilt; thresholds still placeholders).
+  `make_env` (default: height < 0.15 m or tilt > 60°, calibrated on the stock policy — `docs/03` §3).
 - **Stock DR is not "one property":** it randomizes floor μ U(0.4, 1.0), torso mass ±1 kg,
   all link masses ×U(0.9, 1.1), CoM, joint offsets, joint friction, armature. Replace it.
   It is also sampled **once per env at wrapper construction** — not per episode (`docs/06` Q18).

@@ -99,10 +99,13 @@ With `intervention=None` the output must be bit-identical to the plain network (
 - **Implemented (M1, default pending team confirmation of Q17):** fall = trunk height < h_min **or**
   tilt > θ_max (or upside down), on the feet-only scene, via `Go1Joystick._get_termination`, so the
   env's own termination penalty follows the rule. Config: `"fall": {"rule": "height_tilt",
-  "min_trunk_height": 0.15, "max_tilt_deg": 60}` — thresholds are **placeholders** *(calibrate)*:
-  `scripts/m1_env_checks.py` reports height/tilt percentiles of a walking policy that never fell
-  and the candidate rule's false-positive rate. A zero-action standing robot never trips it
-  (min trunk height 0.247 m over 4 s, μ 0.2–1.2).
+  "min_trunk_height": 0.15, "max_tilt_deg": 60}`. **Calibrated (2026-11-15)** with
+  `scripts/m1_env_checks.py` on the stock policy (Colab T4, 32 envs per μ, 10 s, vx 1.0): over
+  μ 0.2–1.2, walking never goes below 0.264 m trunk height or above 10.7° tilt (≥ 0.287 m and
+  ≤ 5.2° for μ ≥ 0.4), and the rule flags 0 walking robots. At μ 0.1 it flags 1 of 13 robots the
+  stock rule calls alive — one whose trunk reached 0.02 m, a fall the stock rule misses. A
+  zero-action standing robot never trips it (min 0.247 m over 4 s). Re-check on each new policy
+  family (M3 pilots): their gait may sit lower.
 - Per episode record: θ, region, fall flag, time-to-fall, velocity-tracking error, gait metrics.
 - For each fall, store the PRNG keys and the full env state at t_fall − Δ for Δ ∈ {0.25, 0.5, 1.0} s
   *(sensitivity)*. **Implemented (M1):** `drdiag.envs.state_io.save_state / load_state` pickle the
