@@ -1,0 +1,106 @@
+# Misjudge or Misrespond?
+
+Why do domain-randomized walking robots fall? We train Unitree Go1 locomotion policies in
+MuJoCo Playground (JAX/MJX) with one randomized physical property (friction, payload mass or
+motor strength), then use probes and activation patching to decide, for each fall, whether
+the policy **misjudged** the property or **misresponded** to a correct estimate.
+
+Course project for Advanced Topics in Reinforcement Learning, Fall 2026, UW–Madison.
+Team: Himil Vasava, Amogh Dixit, Shivam Mittal.
+
+- Design and decisions: [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/)
+- What's done and what's next: [`progress.md`](progress.md)
+
+## Setup
+
+Python 3.12, all dependencies pinned in `pyproject.toml` and `uv.lock`. Key pins:
+`playground==0.2.0` (the last JAX release; `playground` ≥ 1.0 is a different, PyTorch
+product with no Go1), `brax==0.14.2`, `jax==0.9.2`, `mujoco==3.6.0`. Don't upgrade these
+casually; see `docs/04_infrastructure.md`.
+
+On first use, Playground downloads the robot model files (MuJoCo Menagerie) with `git clone`,
+so `git` and network access are needed once per environment.
+
+### Mac / Linux, CPU (development and tests)
+
+1. Install [uv](https://docs.astral.sh/uv/): `brew install uv` or
+   `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+2. Clone and install (uv fetches Python 3.12 itself if needed):
+
+   ```bash
+   git clone https://github.com/fluorspar20/misjudge-or-misrespond.git
+   cd misjudge-or-misrespond
+   uv sync --extra dev
+   ```
+
+3. Check the install:
+
+   ```bash
+   uv run pytest          # env-contract tests, ~30 s on an M1
+   ```
+
+### Linux with an NVIDIA GPU
+
+```bash
+uv sync --extra cuda --extra dev      # exact versions from uv.lock
+# or, without uv:
+pip install -e ".[cuda,dev]"
+```
+
+### Colab
+
+Open [`notebooks/00_colab_smoke.ipynb`](notebooks/00_colab_smoke.ipynb) on a GPU runtime. One-time
+setup: create a fine-grained, read-only GitHub token for this repo (Contents: read) and add it as a
+Colab secret named `GITHUB_TOKEN` (key icon in the left sidebar), with notebook access enabled.
+
+The notebook clones the repo, installs it, runs the tests on the GPU, trains and evaluates the
+stock policy (saving to Google Drive) and renders a video.
+
+### CHTC
+
+Not set up yet: a container and submit templates will go in `scripts/chtc/` (milestone M2 in
+`progress.md`).
+
+### Windows
+
+Not supported: JAX has no native-Windows CUDA build. Use Colab.
+
+## Common commands
+
+```bash
+# Check the installed env against the facts the project relies on
+uv run python scripts/inspect_env.py        # -> results/m0_env_inspection.json
+
+# Stock Go1 policy: quick plumbing check on CPU (~1 min) ...
+uv run python scripts/m0_train_stock.py --config configs/m0_stock_go1.json --run_dir runs/tiny --tiny
+# ... or the full run (GPU only; 200M steps)
+uv run python scripts/m0_train_stock.py --config configs/m0_stock_go1.json --run_dir runs/m0_stock_go1
+
+# Walking check + determinism smoke test -> <run_dir>/m0_eval.json
+uv run python scripts/m0_eval_stock.py --run_dir runs/tiny
+```
+
+Every run is defined by a config in `configs/` and writes `config.json` (with versions and git
+commit), `params.pkl`, `progress.jsonl` and `checkpoints/` into its run directory.
+
+## Rules that keep results valid
+
+The full list is in `CLAUDE.md` §8. The two that bite first:
+
+- Always use `impl="jax"` for the env (its default is `"warp"`, which isn't deterministic on
+  GPU). `drdiag.train.stock` refuses anything else.
+- On GPU, set `XLA_FLAGS=--xla_gpu_deterministic_ops=true` before JAX starts (the eval script
+  does this).
+
+## Layout
+
+```
+src/drdiag/   envs, policies, train, analysis, fixes
+configs/      one config per experiment
+scripts/      entry points; scripts/chtc/ for cluster jobs
+notebooks/    Colab notebooks
+tests/        env contract, determinism, samplers, interventions
+docs/         proposal, review, methodology, infrastructure, plan, open questions
+results/      generated tables (gitignored)
+runs/         local run directories (gitignored)
+```

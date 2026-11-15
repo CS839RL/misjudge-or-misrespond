@@ -1,0 +1,109 @@
+# Progress
+
+Checklist for the milestones in `docs/05_pilot_plan.md`. Tick an item (`[x]`) when it has
+landed **and been verified**, and add the date plus a pointer (file, run dir, result JSON). A
+milestone is done only when its **Done when** line holds. Add new items where they belong
+rather than at the bottom; record decisions in the docs, not here.
+
+Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[-]` dropped (say why)
+
+---
+
+## Admin / team
+
+- [ ] Private Git remote (GitHub or UW GitLab) created; all three members have access
+- [ ] Colab: `GITHUB_TOKEN` secret set up (read-only, fine-grained)
+- [ ] CHTC account with GPU Lab access (`+WantGPULab`) for each member who runs jobs
+- [ ] Pick the CHTC GPU model used for all fall collection + replay (`condor_status -compact -constraint 'TotalGpus > 0'`)
+- [ ] Property ownership decided (06 Q1)
+- [ ] Proposal PDF revised: §3.4, §3.5, §4 H4, §5, §6 (02 "Proposal edits"), τ_probe / τ_agree (06 Q4), H3 rationale (06 Q9)
+
+## M0 — Environment setup
+
+- [x] Repo skeleton per CLAUDE.md §6, `git init` — 2026-11-14
+- [x] `pyproject.toml` with pinned deps + `uv.lock` (all PyPI: playground 0.2.0, brax 0.14.2, jax 0.9.2, mujoco 3.6.0) — 2026-11-14
+- [x] Installs on Mac (CPU, Python 3.12) — 2026-11-14
+- [x] Env inspection against the installed version: `scripts/inspect_env.py` → `results/m0_env_inspection.json` — 2026-11-14
+- [x] VERIFY items for the env resolved in docs 03/04 (obs layout, ctrl_dt, termination, DR, actuators, friction geoms, PPO defaults, γ) — 2026-11-14
+- [x] Env-contract tests (`tests/test_env_contract.py`) pass on Mac CPU — 9/9, 2026-11-14
+- [x] Stock-PPO train/eval code: `src/drdiag/train/stock.py`, `scripts/m0_train_stock.py`, `scripts/m0_eval_stock.py` — tiny run trains/saves/reloads on CPU — 2026-11-14
+- [x] Determinism smoke test bitwise-equal on Mac CPU (rollout twice; save/restore round trip) — 2026-11-14
+- [ ] Repo pushed to the remote; Colab notebook can clone it
+- [ ] `notebooks/00_colab_smoke.ipynb`: env-contract tests pass on Colab GPU (record GPU model)
+- [ ] Stock Go1 policy trained on Colab GPU (record GPU, wall time, `num_envs` used)
+- [ ] `m0_eval.json`: stock policy walks (fall rate ≈ 0, forward velocity tracks the command)
+- [ ] Determinism smoke test bitwise-equal on Colab GPU
+- [ ] Decide γ (06 Q5) and activation/distribution (06 Q20)
+
+**Done when:** stock Go1 policy trains on a Colab GPU and walks; all VERIFY items for the env resolved.
+
+## M1 — Env modifications
+
+- [ ] Decide: other stock DR on/off (06 Q7), DR per env vs per episode (06 Q18), fall definition (06 Q17)
+- [ ] Friction region sampler (common / rare / hole) replacing the stock DR; unit test: histogram matches spec
+- [ ] Floor priority kept; slip vs μ measured and monotonic
+- [ ] Actor obs without base linear velocity (45-d per step)
+- [ ] History-stacking wrapper (H configurable)
+- [ ] Fall termination per Q17; test: fires on trunk contact / threshold
+- [ ] State + key save/restore helpers (full `State` incl. `info`, history buffer, obs normalizer)
+
+**Done when:** sampler histogram matches spec (unit test); slip increases monotonically as μ drops;
+fall termination fires on base contact.
+
+## M2 — Policy with interventions + determinism tests
+
+- [ ] MLP-H Flax policy exposing all activations + `intervention` argument; plugged into Brax PPO
+- [ ] Test: intervention no-op (h' = h) bit-identical to unpatched
+- [ ] Test: bitwise replay (same state + keys → same trajectory, twice)
+- [ ] Test: save/load round trip
+- [ ] Test: replaying a recorded fall without intervention → fall at the same step
+- [ ] All determinism tests pass on Colab GPU
+- [ ] CHTC container (pinned image, Menagerie baked in) + submit template in `scripts/chtc/`
+- [ ] All determinism tests pass on the chosen CHTC GPU model
+
+**Done when:** all determinism tests pass on a Colab GPU and on the CHTC GPU model chosen for diagnosis.
+
+## M3 — Train pilot policies and collect falls
+
+- [ ] Training resumable from checkpoint (CHTC 12 h / 24 h limits)
+- [ ] MLP-H, H = 15, friction, 2–3 seeds
+- [ ] MLP-H, H = 1 (control), 2–3 seeds
+- [ ] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3)
+- [ ] Evaluation sweep over the μ grid → `episodes` parquet table
+- [ ] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table
+
+**Done when:** fall-rate vs μ curve shows elevated falls in rare/hole/beyond and low falls in common;
+≥ 50 falls collected in each of hole and beyond.
+
+## M4 — Probes, patching, first diagnosis
+
+- [ ] Activation recording → dataset (split by episode/seed)
+- [ ] Per-layer ridge probes + controls (random-init net, shuffled labels); R² per region
+- [ ] Probe weights converted to raw activation units; test: probe reads θ_true after Variant A patch
+- [ ] Gait-phase signal from foot contacts (06 Q19); gait metrics
+- [ ] Targeted vs random-direction patching on common-region pairs → decisive layer (or the curve)
+- [ ] R3 check: probe at l+1 reads the patched value
+- [ ] Decide Q13 (random-direction control per fall), Q14 (recoverability teacher), Q15 (extra labels)
+- [ ] Recoverability teacher (privileged policy) trained
+- [ ] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp
+- [ ] First label table for hole and beyond falls with all recorded fields
+
+**Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
+INVALID rate is 0.
+
+## After the pilot
+
+- [ ] **M5** GRU (decide training stack, 06 Q2) and RMA; RMA ẑ→z ground truth vs Variant A agreement ≥ τ_agree
+- [ ] **M6** H sweep and seeds on CHTC; mass and motor strength (06 Q6) by their owners
+- [ ] **M7** Fixes (crossover; matched-fix rule 06 Q16), sensing-side ablations, baselines incl. blind oversampling
+- [ ] **M8** Analysis, figures from parquet, write-up
+
+---
+
+## Log
+
+- **2026-11-14** — M0 started. Found that `playground` ≥ 1.0 on PyPI is a PyTorch rewrite without
+  Go1; first pinned the JAX `rss2025` subpackage + brax `main` from git, then switched to all-PyPI
+  pins (playground 0.2.0, brax 0.14.2, jax 0.9.2, mujoco 3.6.0; docs/04). Env facts verified and
+  pinned by tests; stock train/eval runs on CPU; CPU determinism smoke test passes. Next: push repo,
+  run `notebooks/00_colab_smoke.ipynb` on Colab.

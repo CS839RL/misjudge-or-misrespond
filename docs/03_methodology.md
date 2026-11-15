@@ -1,0 +1,160 @@
+# 03 — Methodology (implementation level, revised)
+
+This is the method as we will build it, with all revisions from `02` folded in. Numbers marked
+*(pilot)* are placeholders to be set from pilot runs; record the chosen values here.
+
+Notation: θ ∈ {μ, Δm, k} is the randomized property for a given policy; the other two are
+nominal. h_l(t) = activation of layer l at control step t.
+
+---
+
+## 1. Property distributions
+
+For each property, a 1-D sampler over the training range with four regions:
+
+| Region | Train density | Purpose |
+|---|---|---|
+| common | high (uniform over most of range) | control |
+| rare band | ρ_rare × common density *(pilot; e.g. 0.05–0.1)* | under-sampled |
+| hole | 0 (values on both sides are sampled) | never seen |
+| beyond | — (test only) | extrapolation |
+
+Example for friction *(pilot)*: train μ ∈ [0.2, 1.2], hole [0.45, 0.55], rare band chosen on the
+other side of the range (e.g. [0.9, 1.0]) or adjacent — decide in pilot; beyond: μ < 0.2.
+Goal: falls in rare/hole/beyond frequent enough to study (tens–hundreds per policy) but not
+universal.
+
+Implementation notes:
+- **Verified (M0):** the DR function signature is `randomize(mjx_model, rng_batch) -> (model_v,
+  in_axes)`. Brax/Playground call it **once per env when the training wrapper is built**
+  (`BraxDomainRandomizationVmapWrapper.__init__`); auto-reset does *not* re-sample. So each of the
+  `num_envs` envs keeps one θ for the whole run, and region densities are realised as a fixed
+  split of envs. Whether to keep this or re-sample per episode is `06` Q18.
+- The stock Go1 DR also randomizes masses, CoM, joint offsets, joint friction and armature; our
+  DR function **replaces** it (Q7 decides what, if anything, to keep).
+- Log the sampled θ per episode; evaluation runs use fixed θ grids, not the sampler.
+- **Friction:** MuJoCo combines two geoms' friction by **max** unless `priority` differs. The stock
+  scene's floor has `priority="1"` (feet 0), so the floor's `geom_friction[floor, 0]` is the
+  effective sliding μ (stock DR randomizes exactly that). Keep the priority; verify slip vs. μ.
+- **Payload Δm:** add to torso `body_mass` (and scale/adjust inertia consistently).
+- **Motor strength k:** "torque delivered vs. expected". **Verified (M0):** the Go1 actuators are
+  MuJoCo `position` servos: `gainprm[0] = Kp = 35`, `biasprm = (0, −Kp, 0)` — i.e. **no actuator-side
+  Kd**; the env's `Kd = 0.5` is passive **joint damping** (`dof_damping`). Torque limits
+  (`forcerange`) are ±23.7 N·m (abduction, hip) and ±35.55 N·m (knee). So "scale kp and kd" would
+  scale passive damping too, which is not motor strength. Implementation is `06` Q6.
+
+## 2. Policies
+
+All policies expose `forward(obs_or_hist, carry=None, intervention=None) -> (action_mean, aux)`,
+where `aux` contains every hidden activation and `intervention` specifies (layer, function h→h').
+With `intervention=None` the output must be bit-identical to the plain network (tested).
+
+- **MLP-H:** input = last H observations stacked. H ∈ {1, 5, 15, 25, 50} at 50 Hz control
+  (ctrl_dt = 0.02 s, sim_dt = 0.004 s — verified) → up to 1 s. Hidden [512, 256, 128] (the stock
+  Go1 Brax config) *(revisit if layers are too few to be interesting — see 02 R5)*. Brax's defaults
+  are **swish** activations and a **tanh-normal** action distribution (deterministic action =
+  tanh(mean)); keep or switch to ELU is `06` Q20. The env's `history_len` config field is unused —
+  stacking is our wrapper.
+- **GRU:** obs → (optional MLP) → GRU(hidden 256) → MLP head. "Layers" for probing/patching =
+  pre-GRU MLP output, GRU hidden state, head layers. Training stack is an open question (06).
+- **RMA:**
+  - Stage 1: base policy π(x_t, a_{t-1}, z_t), z = e(θ) with encoder e (MLP → 8-D). Trained with
+    PPO, sees true θ.
+  - Stage 2: adaptation module φ(history of last ~50 (x, a)) → ẑ, regression to z on policy's
+    own rollouts (on-policy, DAgger-style as in RMA); base policy frozen.
+  - Ground-truth diagnosis: replace ẑ with e(θ_true) every step.
+- PPO hyperparameters: start from Playground's Go1 joystick defaults; record any change.
+- Asymmetric actor–critic is fine (critic may see privileged state); **actor** obs must match the
+  proposal's spec (no base linear velocity, no height map). **Verified (M0):** the stock actor obs
+  (`state`, 48-d) = local linvel (3) | gyro (3) | gravity (3) | joint pos − default (12) | joint vel
+  (12) | last action (12) | command (3). **Drop the linvel** → 45-d per step. There is **no
+  gait-phase clock**; phase for matching must come from foot contacts (`06` Q19). The "last action"
+  entry lags one step (obs after step t holds a_{t−1}, because the env builds the obs before
+  updating `last_act`). The critic's `privileged_state` (123-d) may keep everything.
+
+## 3. Evaluation rollouts and falls
+
+- Fixed θ grid per region; N episodes per θ *(pilot)*; deterministic mean action; fixed seeds for
+  command resampling and pushes (store them).
+- **Fall** = base (trunk) contact with ground (one definition everywhere). **Verified (M0):** the
+  stock flat scene is "feetonly" (trunk geoms have `contype = conaffinity = 0`) and stock
+  termination is upside-down only, so trunk contact can't currently happen or be detected. Choose
+  between the full-collision scene and a trunk height/tilt rule (`06` Q17).
+- Per episode record: θ, region, fall flag, time-to-fall, velocity-tracking error, gait metrics.
+- For each fall, store the PRNG keys and the full env state at t_fall − Δ for Δ ∈ {0.25, 0.5, 1.0} s
+  *(sensitivity)*. MJX state is a pytree → store it directly (or serialize with `flax.serialization`).
+
+## 4. Probing (H1)
+
+- Dataset: activations from evaluation rollouts on common + rare + hole values (+ beyond for
+  reporting), all layers, sub-sampled timesteps.
+- **Split by episode/seed, never by timestep.**
+- Model: ridge regression h_l → θ (standardize h; CV over α). Report R² per layer, **per region**.
+- Controls: (a) same probe on a randomly initialized network of the same architecture,
+  (b) shuffled labels (shuffle at episode level). H1: R² ≥ τ_probe and clearly above both.
+- Also fit at l+1 for the R3 check.
+
+## 5. Decisive layer via targeted patching (H2)
+
+- Choose donor/recipient pairs (θ_d, θ_r) both in the common region with a **large gait gap**
+  (e.g., μ = 0.3 vs 1.0); identical seeds, command, initial state.
+- At matched gait phase (from foot-contact timing — there is no phase clock; `06` Q19), for each layer l, replace the recipient's component
+  along unit probe direction ŵ with the donor's:
+  h_r' = h_r + ((ŵ·h_d − ŵ·h_r)) ŵ   — applied every step over a window of T steps *(pilot)*,
+  donor activations taken at matched phase/time.
+- Control: K random unit directions u (K ≈ 20), same procedure (component along u replaced; also
+  report with matched ‖Δh‖).
+- Metric: gait vector g = (stride length, foot clearance, base height, step frequency) over the window.
+  Effect = (g_patched − g_r) / (g_d − g_r), per component and on a normalized aggregate.
+  Also report action-space change ‖a_patched − a_r‖ relative to ‖a_d − a_r‖.
+- H2: some layer with targeted effect ≥ 0.5 while random < 0.1.
+- Ablation: whole-layer patch (copies posture/phase too — expected to over-move the gait).
+- R3 check: after patching l, the probe at l+1 should read the donor's value.
+- Decisive layer L* = earliest layer meeting H2 (record the rule; if none meet it, report the curve).
+
+## 6. Per-fall diagnosis (core)
+
+For every fall in rare / hole / beyond, at each Δ:
+
+0. **Determinism:** unpatched replay from the saved state + stored keys must reproduce the fall at
+   the same step. Otherwise label INVALID and stop the pipeline (bug).
+1. **Pre-patch reading:** μ̂ = probe at L* just before the fall (and over the Δ window).
+2. **Recoverability:** privileged teacher with true θ from the saved state. Falls → UNRECOVERABLE at Δ.
+3. **Variant A (main):** every step, h' = h + ((θ_true − μ̂(h)) / ‖w‖²) w at L*. Record OOD distance
+   (Mahalanobis vs. training activations at L*). **w and b must be in raw activation units:** the
+   probe is fit on standardized h (§4), so convert (w_raw = w_std / σ, b_raw = b − Σ w_std·m / σ)
+   before patching, and unit-test that the probe reads θ_true after the patch.
+4. **Variant B:** donor patch from successful episodes at the nearest lower and nearest upper
+   well-trained values (component along ŵ, every step, phase-matched).
+5. **Beyond range only:** clamp patch — set probe reading to the extreme trained value.
+6. **Whole-layer patch** from the matched donor (required before calling MISRESPONSE).
+7. Label using the table in CLAUDE.md §5; record time gained when a patch delays but doesn't prevent
+   the fall.
+
+Open design points for this section (from the 2026-10-19 doc check, see `06`): random-direction
+control per fall (Q13), which teacher decides recoverability in the hole (Q14), labels for outcome
+combinations the table doesn't cover (Q15).
+
+Output: one row per (fall, Δ) with all outcomes, readings, distances, labels.
+
+**RMA ground truth:** for RMA falls, replace ẑ with e(θ_true) every step → GT label (survive =
+misjudgment). Also run Variant A on the RMA policy (probe at the ẑ layer or the first base-policy
+layer). Report agreement and Cohen's κ; must reach τ_agree before trusting A on MLP/GRU.
+
+## 7. Fixes (H4, crossover)
+
+Split network at L*: sensing = layers ≤ L*, acting = layers > L*.
+- **Sensing-side:** (a) auxiliary head predicting θ from L* (loss weight λ *(pilot)*), (b) longer H,
+  (c) oversample θ where the probe was most wrong. Run (a), (b), (c) separately and combined.
+- **Skill-side:** freeze sensing layers; fine-tune acting layers on θ values with misresponse falls.
+- **Crossover:** apply both fixes to every diagnosed policy.
+- **Baselines (equal total env steps incl. pretraining):** uniform DR same range; uniform DR wider
+  range; blind oversampling of rare/hole.
+- Success: diagnosis-matched fix > mismatched fix and > all baselines on rare/hole/beyond fall rate,
+  95% CIs not overlapping.
+
+## 8. Statistics and reporting
+
+- ≥ 5 seeds per cell; 95% bootstrap CIs over seeds (Patterson et al., 2023); report per-seed values.
+- Label shares reported by architecture × H × region × Δ.
+- Every figure is generated from parquet result tables by a notebook; no numbers typed by hand.

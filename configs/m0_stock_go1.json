@@ -1,0 +1,10 @@
+{
+  "run_name": "m0_stock_go1",
+  "milestone": "M0",
+  "purpose": "Stock Playground Go1 joystick policy (stock obs, stock DR) - proves the stack trains and walks. Not a project policy.",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {"impl": "jax"},
+  "ppo_overrides": {},
+  "domain_randomization": "stock",
+  "seed": 0
+}
