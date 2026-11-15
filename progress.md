@@ -45,11 +45,12 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 - [x] Friction region sampler (common / rare / hole) replacing the stock DR; unit test: histogram matches spec — `drdiag.envs.samplers`, `tests/test_samplers.py`, 2026-11-15
 - [x] Per-episode friction DR (μ in `state.info`, all other stock DR off): `drdiag.envs.friction`; tests: simulator contact friction = stored μ, resampled exactly at episode ends, deterministic (`tests/test_friction_dr.py`); no CPU slowdown vs stock DR; tiny training run works with `configs/m1_friction_stock_net.json` — 2026-11-15
 - [ ] Friction ranges are pilot placeholders (03 §1: train [0.2, 1.2], hole [0.45, 0.55], rare [0.9, 1.0], ρ_rare 0.05) — tune in M3 (06 Q3)
-- [ ] Floor priority kept; slip vs μ measured and monotonic
-- [ ] Actor obs without base linear velocity (45-d per step)
-- [ ] History-stacking wrapper (H configurable)
-- [ ] Fall termination per Q17; test: fires on trunk contact / threshold
-- [ ] State + key save/restore helpers (full `State` incl. `info`, history buffer, obs normalizer)
+- [~] Floor priority kept (wrapper refuses a floor without top priority) and contact friction = set μ (test) — 2026-11-15. Walking slip vs μ: `scripts/m1_env_checks.py` ready; **run it on the stock policy** (shove / tilted-gravity physics checks don't isolate sliding, docs/03 §3)
+- [x] Actor obs without base linear velocity (45-d per step) — `drdiag.envs.go1.ActorObsWrapper`; `make_env` is bit-identical to stock without obs/fall config (tests) — 2026-11-15
+- [x] History-stacking wrapper (H configurable), oldest first; doesn't leak across auto-resets (test) — 2026-11-15
+- [x] Fall termination per Q17 default (height < 0.15 m or tilt > 60°), drives the env's termination penalty; tests at threshold poses; never fires on a standing robot — 2026-11-15
+- [ ] Calibrate fall thresholds from the stock policy's walking (`scripts/m1_env_checks.py`)
+- [x] State + key save/restore helpers — `drdiag.envs.state_io`; restore-and-continue bitwise identical through the full env chain; refuses other versions / device kind (tests). Normalizer stays in params.pkl — 2026-11-15
 
 **Done when:** sampler histogram matches spec (unit test); slip increases monotonically as μ drops;
 fall termination fires on base contact.
@@ -106,6 +107,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — M1: actor obs (no linvel) + history, height/tilt fall rule, state save/restore and
+  `configs/m1_friction_h15.json` (tiny run trains, evals, replays bitwise on CPU). 40/40 tests on CPU.
+  Remaining M1: run `scripts/m1_env_checks.py` on the stock policy (needs its run dir from Drive).
 - **2026-11-15** — M1 started with the recommended defaults. Friction region sampler and per-episode
   friction DR implemented and tested. Found that Playground's auto-reset keeps `info` and restarts from
   a cached first state, so resampling sits above it. 25/25 tests pass on Mac CPU.

@@ -45,15 +45,17 @@ class FrictionVmapWrapper(wrapper.Wrapper):
 
     @contextlib.contextmanager
     def _env_with_mu(self, mu: jax.Array):
-        # Same model-swap pattern as Playground's BraxDomainRandomizationVmapWrapper.
-        env = self.env.unwrapped
-        old = env._mjx_model  # pylint: disable=protected-access
+        # Model-swap pattern of Playground's BraxDomainRandomizationVmapWrapper, except that the
+        # wrapped chain (self.env) is what gets stepped, so single-env wrappers below this one
+        # (actor obs, history) still apply.
+        base = self.env.unwrapped
+        old = base._mjx_model  # pylint: disable=protected-access
         friction = self._base_model.geom_friction.at[self._floor, 0].set(mu)
         try:
-            env._mjx_model = self._base_model.replace(geom_friction=friction)  # pylint: disable=protected-access
-            yield env
+            base._mjx_model = self._base_model.replace(geom_friction=friction)  # pylint: disable=protected-access
+            yield self.env
         finally:
-            env._mjx_model = old  # pylint: disable=protected-access
+            base._mjx_model = old  # pylint: disable=protected-access
 
     def _reset_one(self, rng: jax.Array, mu: jax.Array, mu_rng: jax.Array):
         with self._env_with_mu(mu) as env:

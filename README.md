@@ -36,7 +36,8 @@ so `git` and network access are needed once per environment.
 3. Check the install:
 
    ```bash
-   uv run pytest          # env-contract tests, ~30 s on an M1
+   uv run pytest -m "not slow"   # quick subset, under a minute
+   uv run pytest                 # everything, ~5 min on an M1 (mostly compilation)
    ```
 
 ### Linux with an NVIDIA GPU
@@ -79,8 +80,14 @@ uv run python scripts/m0_train_stock.py --config configs/m0_stock_go1.json --run
 # Same stock network, trained with our friction randomization (common / rare / hole regions)
 uv run python scripts/m0_train_stock.py --config configs/m1_friction_stock_net.json --run_dir runs/m1_friction --tiny
 
+# Full M1 env: no base velocity in the actor obs, 15-step history, height/tilt fall rule, friction DR
+uv run python scripts/m0_train_stock.py --config configs/m1_friction_h15.json --run_dir runs/m1_h15 --tiny
+
 # Walking check + determinism smoke test -> <run_dir>/m0_eval.json
 uv run python scripts/m0_eval_stock.py --run_dir runs/tiny
+
+# Slip vs friction and fall-rule calibration for a trained policy -> <run_dir>/m1_env_checks.json
+uv run python scripts/m1_env_checks.py --run_dir runs/m0_stock_go1
 ```
 
 Every run is defined by a config in `configs/` and writes `config.json` (with versions and git

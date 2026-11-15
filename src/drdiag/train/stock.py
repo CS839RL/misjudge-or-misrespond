@@ -1,4 +1,4 @@
-"""M0: train / reload the stock Playground Go1 policy with Brax PPO.
+"""Train / reload a Go1 policy with Brax PPO (stock network; env built by drdiag.envs.go1).
 
 A run directory holds `config.json` (everything needed to reproduce it), `params.pkl` (final
 Brax params: normalizer, policy, value) and `progress.jsonl`. Orbax step checkpoints go in
@@ -7,9 +7,7 @@ Brax params: normalizer, policy, value) and `progress.jsonl`. Orbax step checkpo
 
 import functools
 import json
-import subprocess
 import time
-from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable
 
@@ -22,20 +20,9 @@ from ml_collections import config_dict
 from mujoco_playground import registry, wrapper
 from mujoco_playground.config import locomotion_params
 
-from drdiag.envs import friction
+from drdiag import provenance
+from drdiag.envs import friction, go1
 from drdiag.envs.samplers import RegionSampler
-
-_VERSION_PKGS = ("playground", "jax", "jaxlib", "mujoco", "mujoco-mjx", "brax", "flax")
-
-
-def _git_commit() -> str:
-    try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
-        dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True)
-        return out.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-
 
 def resolve_configs(run_cfg: dict) -> tuple[config_dict.ConfigDict, config_dict.ConfigDict]:
     """Stock env + PPO configs with the run's overrides applied."""
@@ -67,15 +54,15 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
         "run_cfg": run_cfg,
         "env_cfg": env_cfg.to_dict(),
         "ppo_cfg": ppo_cfg.to_dict(),
-        "versions": {p: metadata.version(p) for p in _VERSION_PKGS},
-        "git_commit": _git_commit(),
+        "versions": provenance.versions(),
+        "git_commit": provenance.git_commit(),
         "devices": [str(d) for d in jax.devices()],
         "started": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     (run_dir / "config.json").write_text(json.dumps(record, indent=2, default=str))
 
-    env = registry.load(env_name, config=env_cfg)
-    eval_env = registry.load(env_name, config=env_cfg)
+    env = go1.make_env(env_name, env_cfg, run_cfg)
+    eval_env = go1.make_env(env_name, env_cfg, run_cfg)
 
     params = ppo_cfg.to_dict()
     network_kwargs = params.pop("network_factory")
@@ -122,7 +109,7 @@ def load_run(run_dir: str | Path) -> tuple[Any, Callable, dict]:
     run_dir = Path(run_dir)
     record = json.loads((run_dir / "config.json").read_text())
     env_cfg, ppo_cfg = resolve_configs(record["run_cfg"])
-    env = registry.load(record["run_cfg"]["env_name"], config=env_cfg)
+    env = go1.make_env(record["run_cfg"]["env_name"], env_cfg, record["run_cfg"])
     networks = make_networks(env, ppo_cfg)
     params = brax_model.load_params(str(run_dir / "params.pkl"))
     policy = ppo_networks.make_inference_fn(networks)(params, deterministic=True)

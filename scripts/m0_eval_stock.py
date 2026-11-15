@@ -27,15 +27,8 @@ import jax  # noqa: E402
 import jax.numpy as jp  # noqa: E402
 import numpy as np  # noqa: E402
 
+from drdiag.envs import go1  # noqa: E402
 from drdiag.train import stock  # noqa: E402
-
-
-def _set_fixed_command(state, vx: float):
-    n = state.done.shape[0]
-    info = dict(state.info)
-    info["command"] = jp.tile(jp.array([vx, 0.0, 0.0]), (n, 1))
-    info["steps_until_next_cmd"] = jp.full((n,), 10**8, dtype=jp.int32)
-    return state.replace(info=info)
 
 
 def make_rollout(env, policy, n_steps: int):
@@ -75,7 +68,7 @@ def main() -> None:
     env, policy, _ = stock.load_run(args.run_dir)
     n_steps = int(round(args.seconds / env.dt))
     keys = jax.random.split(jax.random.PRNGKey(123), args.num_envs)
-    state0 = _set_fixed_command(jax.jit(jax.vmap(env.reset))(keys), args.vx)
+    state0 = go1.set_fixed_command(jax.jit(jax.vmap(env.reset))(keys), args.vx)
 
     # Walking check.
     rollout = make_rollout(env, policy, n_steps)

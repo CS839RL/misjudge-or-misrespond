@@ -1,0 +1,16 @@
+{
+  "run_name": "m1_friction_h15",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {"impl": "jax"},
+  "ppo_overrides": {"discounting": 0.97},
+  "obs": {"strip_linvel": true, "history_len": 15},
+  "fall": {"rule": "height_tilt", "min_trunk_height": 0.15, "max_tilt_deg": 60},
+  "domain_randomization": {
+    "type": "friction_regions",
+    "train_range": [0.2, 1.2],
+    "hole": [0.45, 0.55],
+    "rare_band": [0.9, 1.0],
+    "rho_rare": 0.05
+  },
+  "seed": 0
+}

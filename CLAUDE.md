@@ -41,8 +41,9 @@ widening the randomization range.
 - Simulator chosen: **MuJoCo Playground (MJX/JAX)**, Go1 joystick flat-terrain env.
 - **M0 done** except the γ / network decisions (`progress.md`): stock Go1 policy trains on a Colab
   T4 and walks; GPU determinism smoke test is bitwise-equal.
-- **M1 in progress:** friction region sampler + per-episode friction DR done and tested; remaining
-  M1 items in `progress.md`.
+- **M1 in progress:** friction sampler + per-episode friction DR, actor obs (no linvel) + history,
+  height/tilt fall rule, and state save/restore are implemented and tested on CPU. Remaining: run
+  `scripts/m1_env_checks.py` on the stock policy (slip vs μ, fall-threshold calibration).
 
 ## 3. Locked decisions
 
@@ -132,7 +133,8 @@ runs/          gitignored; local run dirs (config.json, params.pkl, checkpoints/
 ```
 
 Setup: `uv sync --extra dev` (Mac, CPU jax); on Colab/CHTC `pip install -e ".[cuda,dev]"`.
-Tests: `uv run pytest` (env contract tests take ~20 s on CPU).
+Tests: `uv run pytest` (~5 min on the M1 CPU, mostly JIT compiles); `uv run pytest -m "not slow"`
+for the quick subset.
 
 ## 7. Conventions
 
@@ -167,11 +169,13 @@ Tests: `uv run pytest` (env contract tests take ~20 s on CPU).
   noisy **local base linear velocity** (dims 0:3) — strip it. Layout: linvel 0:3, gyro 3:6,
   gravity 6:9, joint pos − default 9:21, joint vel 21:33, last action 33:45, command 45:48.
   There is **no gait-phase clock**. The "last action" slice lags one step (obs after step t
-  holds a_{t−1}).
+  holds a_{t−1}). `drdiag.envs.go1.ActorObsWrapper` strips it and stacks history; build every
+  env with `drdiag.envs.go1.make_env` so training, eval and replay see the same obs and fall rule.
 - **Fall definition (verified):** stock termination is upside-down only (`upvector_z < 0`),
   and the stock flat scene is "feetonly" — the trunk has collisions disabled and *cannot*
   touch the floor. "Base touches ground" needs a scene change or a height/tilt rule
-  (`docs/06` Q17). Use one definition everywhere.
+  (`docs/06` Q17). Use one definition everywhere — the run config's `"fall"` section, applied by
+  `make_env` (default: height/tilt; thresholds still placeholders).
 - **Stock DR is not "one property":** it randomizes floor μ U(0.4, 1.0), torso mass ±1 kg,
   all link masses ×U(0.9, 1.1), CoM, joint offsets, joint friction, armature. Replace it.
   It is also sampled **once per env at wrapper construction** — not per episode (`docs/06` Q18).

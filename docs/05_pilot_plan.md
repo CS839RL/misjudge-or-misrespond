@@ -26,7 +26,8 @@ Each milestone has a "done when" — don't move on until it holds. Track status 
 - Fall termination per 06 Q17 (stock scene: trunk can't touch the floor).
 - State + key save/restore helpers.
 - **Done when:** sampler histogram matches spec (unit test); slip increases monotonically as μ drops;
-  fall termination fires on base contact.
+  fall termination fires per the chosen rule (height/tilt by default, `06` Q17) and never on a
+  walking robot.
 
 ## M2 — Policy with interventions + determinism tests
 - MLP-H Flax policy exposing all activations and an `intervention` argument; plugged into Brax PPO.

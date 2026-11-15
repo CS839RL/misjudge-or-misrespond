@@ -81,6 +81,12 @@ With `intervention=None` the output must be bit-identical to the plain network (
   gait-phase clock**; phase for matching must come from foot contacts (`06` Q19). The "last action"
   entry lags one step (obs after step t holds a_{t−1}, because the env builds the obs before
   updating `last_act`). The critic's `privileged_state` (123-d) may keep everything.
+- **Implemented (M1):** `drdiag.envs.go1.ActorObsWrapper` drops the linvel and stacks the last H
+  frames, oldest first (H·45 values); at reset every slot holds the first frame. The history lives
+  in `obs["state"]` itself, not `info`, because the auto-reset restores the cached first obs but
+  keeps `info` — so history never leaks across episodes (tested). Config: `"obs": {"strip_linvel":
+  true, "history_len": H}`. `drdiag.envs.go1.make_env` builds the env for training, eval and replay
+  alike; without `obs`/`fall` config sections it is bit-identical to the stock env (tested).
 
 ## 3. Evaluation rollouts and falls
 
@@ -90,9 +96,24 @@ With `intervention=None` the output must be bit-identical to the plain network (
   stock flat scene is "feetonly" (trunk geoms have `contype = conaffinity = 0`) and stock
   termination is upside-down only, so trunk contact can't currently happen or be detected. Choose
   between the full-collision scene and a trunk height/tilt rule (`06` Q17).
+- **Implemented (M1, default pending team confirmation of Q17):** fall = trunk height < h_min **or**
+  tilt > θ_max (or upside down), on the feet-only scene, via `Go1Joystick._get_termination`, so the
+  env's own termination penalty follows the rule. Config: `"fall": {"rule": "height_tilt",
+  "min_trunk_height": 0.15, "max_tilt_deg": 60}` — thresholds are **placeholders** *(calibrate)*:
+  `scripts/m1_env_checks.py` reports height/tilt percentiles of a walking policy that never fell
+  and the candidate rule's false-positive rate. A zero-action standing robot never trips it
+  (min trunk height 0.247 m over 4 s, μ 0.2–1.2).
 - Per episode record: θ, region, fall flag, time-to-fall, velocity-tracking error, gait metrics.
 - For each fall, store the PRNG keys and the full env state at t_fall − Δ for Δ ∈ {0.25, 0.5, 1.0} s
-  *(sensitivity)*. MJX state is a pytree → store it directly (or serialize with `flax.serialization`).
+  *(sensitivity)*. **Implemented (M1):** `drdiag.envs.state_io.save_state / load_state` pickle the
+  whole `State` (data, obs incl. history, info incl. every PRNG key and `friction_mu`) plus
+  provenance; restore-and-continue is bitwise identical through the full env chain (tested).
+  Loading refuses other package versions; `check_replayable` refuses another device kind.
+- **Slip vs μ:** the contact-level check is a test (the friction MJX puts into each foot–floor
+  contact equals the stored μ). The behavioural check — stance-foot slip speed of a walking policy
+  rises monotonically as μ drops — is `scripts/m1_env_checks.py`. Quasi-static physics checks
+  (shove, tilted gravity with zero action) do **not** isolate sliding: the Kp = 35 servos yield
+  and the spherical feet roll, so the feet move about as much at μ = 1.2 as at 0.3.
 
 ## 4. Probing (H1)
 
