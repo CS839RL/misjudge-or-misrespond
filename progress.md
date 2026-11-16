@@ -63,8 +63,8 @@ fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrat
 - [x] Test: save/load round trip — State (state_io) + params (brax) saved at step k, loaded, continued → bitwise equal, Mac CPU — 2026-11-15
 - [x] Test: replaying a recorded fall without intervention → fall at the same step — Mac CPU — 2026-11-15
   (all five in `drdiag.analysis.determinism`, run by `tests/test_determinism.py` and `scripts/m2_determinism.py`; a replay with the wrong step offset is detected)
-- [ ] All determinism tests pass on Colab GPU — `notebooks/01_m2_determinism.ipynb` (M0 policy + random-init H = 15)
-- [ ] CHTC container (pinned image, Menagerie baked in) + submit template in `scripts/chtc/`
+- [x] All determinism tests pass on Colab GPU — NVIDIA A100-SXM4-40GB, `notebooks/01_m2_determinism.ipynb`: all five checks pass for the M0 policy (19 / 27 falls replayed at the same step, mean / sampled actions) and a random-init H = 15 policy (133 / 222 falls); 224 envs, 10 s, State saved at 2 s / 0.2 s; ~12 min per policy (`MyDrive/drdiag_runs/m2/`) — 2026-11-15
+- [~] CHTC container (pinned image, Menagerie baked in) + submit template in `scripts/chtc/` — written 2026-11-15 (`drdiag.def`, `build.sub`, `package_code.sh`, `run.sh`, `m2_determinism.sub`; how-to in `scripts/chtc/README.md`); not yet built or run on CHTC
 - [ ] All determinism tests pass on the chosen CHTC GPU model
 
 **Done when:** all determinism tests pass on a Colab GPU and on the CHTC GPU model chosen for diagnosis.
@@ -109,6 +109,8 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-15** — M2 determinism checks all pass on a Colab A100 (M0 policy and random-init H = 15).
+  Remaining M2: CHTC container + the same checks on the chosen CHTC GPU model.
 - **2026-11-15** — M2 started. MLP-H policy network with activations + interventions, bit-identical to
   Brax's network (the M0 params load unchanged); rollout/replay helper; the five determinism checks
   pass on Mac CPU (57/57 tests). Next: run `notebooks/01_m2_determinism.ipynb` on Colab, then CHTC.

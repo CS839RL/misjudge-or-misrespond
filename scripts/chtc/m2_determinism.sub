@@ -1,0 +1,43 @@
+# M2 determinism checks on a CHTC GPU. From the repo root on the submit node:
+#   scripts/chtc/package_code.sh
+#   mkdir -p logs out
+#   condor_submit scripts/chtc/m2_determinism.sub                   # random-init H = 15 policy
+#   condor_submit scripts/chtc/m2_determinism.sub RUN=m0_stock_go1  # trained run in runs/<RUN>/ (config.json + params.pkl)
+# Results: out/m2_determinism_<name>_<cluster>.json (GPU model, versions, commit); driver + GPU in logs/m2_<cluster>.out.
+
+NETID     = CHANGE_ME
+IMAGE     = drdiag_v1.sif
+# Diagnosis runs on ONE fixed GPU model (CLAUDE.md §7). Until it is chosen, any GPU with >= 16 GB.
+# Once chosen, uncomment (name exactly as `condor_status ... -af CUDADeviceName` prints it):
+# GPU_MODEL = NVIDIA A100-SXM4-80GB
+
+universe        = container
+container_image = osdf:///chtc/staging/$(NETID)/$(IMAGE)
+
+executable = scripts/chtc/run.sh
+if defined RUN
+  arguments            = scripts/m2_determinism.py --run_dir $(RUN) --out out/m2_determinism_$(RUN)_$(Cluster).json
+  transfer_input_files = drdiag_code.tar.gz, runs/$(RUN)
+else
+  arguments            = scripts/m2_determinism.py --config configs/m1_friction_h15.json --out out/m2_determinism_h15_init_$(Cluster).json
+  transfer_input_files = drdiag_code.tar.gz
+endif
+transfer_output_files = out
+
+request_gpus         = 1
+gpus_minimum_memory  = 16000
++WantGPULab          = true
++GPUJobLength        = "short"
+if defined GPU_MODEL
+  require_gpus = (DeviceName == "$(GPU_MODEL)")
+endif
+
+request_cpus   = 4
+request_memory = 32GB
+request_disk   = 20GB
+
+log    = logs/m2_$(Cluster).log
+output = logs/m2_$(Cluster).out
+error  = logs/m2_$(Cluster).err
+
+queue

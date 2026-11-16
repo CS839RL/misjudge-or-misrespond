@@ -61,8 +61,8 @@ checks on the GPU with that policy.
 
 ### CHTC
 
-Not set up yet: a container and submit templates will go in `scripts/chtc/` (milestone M2 in
-`progress.md`).
+Jobs run in an Apptainer image built once on CHTC, and each job ships the committed code with it.
+Steps (build the image, submit, pick the GPU model): [`scripts/chtc/README.md`](scripts/chtc/README.md).
 
 ### Windows
 

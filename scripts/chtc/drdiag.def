@@ -1,0 +1,37 @@
+Bootstrap: docker
+From: python:3.12-slim-bookworm
+
+# Apptainer image for CHTC GPU jobs: the pinned dependencies (uv.lock -> requirements.txt, with
+# hashes) and the MuJoCo Menagerie robot files at the commit Playground expects. Project code is
+# NOT in the image; each job ships it as a tarball (package_code.sh), so the image only changes
+# when uv.lock does. CUDA libraries come from the nvidia-* pip wheels; the host provides the driver.
+#
+# Build on CHTC (build.sub), then copy the .sif to /staging/<netid>/. See scripts/chtc/README.md.
+
+%files
+    requirements.txt /opt/drdiag/requirements.txt
+
+%post
+    set -eu
+    apt-get update
+    apt-get install -y --no-install-recommends git ca-certificates
+    rm -rf /var/lib/apt/lists/*
+    pip install --no-cache-dir --require-hashes -r /opt/drdiag/requirements.txt
+    # Bake Menagerie into site-packages (read-only at run time; jobs must not need network).
+    python -c "from mujoco_playground._src import mjx_env; mjx_env.ensure_menagerie_exists()"
+    git -C "$(python -c 'from mujoco_playground._src import mjx_env; print(mjx_env.MENAGERIE_PATH)')" rev-parse HEAD \
+        > /opt/drdiag/menagerie_commit
+    pip freeze > /opt/drdiag/pip_freeze.txt
+
+%environment
+    export PYTHONUNBUFFERED=1
+    export XLA_FLAGS="--xla_gpu_deterministic_ops=true"
+
+%test
+    python -c "import jax, brax, mujoco, mujoco_playground; print('jax', jax.__version__, 'brax', brax.__version__, 'mujoco', mujoco.__version__)"
+
+%labels
+    project misjudge-or-misrespond
+    python 3.12
+    jax 0.9.2
+    playground 0.2.0

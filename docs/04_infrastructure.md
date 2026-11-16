@@ -35,7 +35,7 @@ CHTC and Colab; its listed minimum is RTX 4080 / 16GB VRAM, above our RTX 4060 8
 |---|---|
 | Mac M1 16GB (local, CPU jax) | Development: env edits, unit/contract tests with small env counts, tiny training runs (plumbing only), replay/patch code, probes on exported activations |
 | Colab Pro (GPU) | Interactive GPU checks: stock training (M0), GPU smoke tests, exploration notebooks, figures. GPU model varies per session → its determinism results are smoke tests only. Not for sweeps (sessions get cut; write to Drive). |
-| UW CHTC (HTCondor) | Real runs: seed sweeps, architecture × H × region grids, fixes; canonical determinism tests; all fall collection + replay on one fixed GPU model. Docker container. |
+| UW CHTC (HTCondor) | Real runs: seed sweeps, architecture × H × region grids, fixes; canonical determinism tests; all fall collection + replay on one fixed GPU model. Apptainer container (`scripts/chtc/`). |
 
 The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only and we don't use WSL.
 
@@ -46,7 +46,14 @@ The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only an
   training resumable from the last checkpoint.
 - Since April 2026, `condor_ssh_to_job` is unavailable on shared GPU machines; interactive GPU jobs
   (`condor_submit -i`) max 4 h. → log to files / W&B; never rely on attaching to a running job.
-- Use a pinned Docker image (JAX CUDA + playground + project deps); build once, reference by digest.
+- **Implemented (M2):** Apptainer image `scripts/chtc/drdiag.def` = python:3.12-slim + the exact pins from
+  `uv.lock` (`scripts/chtc/requirements.txt`, installed with `--require-hashes`; a test keeps it in sync)
+  + Menagerie baked in at build time (jobs need no network). CUDA libs are the nvidia-* pip wheels; the
+  host supplies the driver. Built in an interactive build job (`build.sub`), stored in `/staging/<netid>/`
+  as `drdiag_vN.sif` (bump N when the lock changes). Project code is not in the image: each job ships the
+  committed tree as a tarball (`package_code.sh`, refuses a dirty tree) and records the commit
+  (`DRDIAG_GIT_COMMIT`). Step-by-step: `scripts/chtc/README.md`. **VERIFY on first use:** the
+  `osdf:///chtc/staging/...` image URL and the `require_gpus = (DeviceName == ...)` attribute name.
 - One job = one (config, seed). Sweeps are generated as a list of configs + a queue statement.
 
 ## JAX intervention design
@@ -54,8 +61,10 @@ The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only an
 - Policies are Flax modules whose `__call__` takes `intervention: Optional[Intervention]` and returns
   all intermediate activations in `aux`. Interventions are pure functions h → h' applied at a named
   layer, so they compose with `jit`/`vmap`/`lax.scan` and patched rollouts stay fast.
-- The rollout used for replay is a `lax.scan` over (env.step ∘ policy) with the intervention closed
-  over; one compiled function per intervention type, vmapped over falls.
+- The rollout used for replay is a `lax.scan` over (env.step ∘ policy) (`drdiag.analysis.replay`). The
+  intervention is a jit *argument* (a pytree: layer + function static, arrays as data, optional
+  per-step time axis), so one compiled function serves every fall / target for a given layer and
+  intervention type.
 - Activation datasets are exported to NumPy/parquet for scikit-learn probes.
 
 ## Determinism
@@ -65,8 +74,11 @@ The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only an
   exists in current XLA (checked at HEAD 2026-10-19). It does **not** cover MuJoCo Warp kernels →
   always `impl="jax"`.
 - M0 smoke test (`scripts/m0_eval_stock.py`): rollout twice → bitwise equal; save at step k,
-  restore from bytes, finish → bitwise equal to the uninterrupted rollout. Passes on Mac CPU;
-  GPU result pending (Colab, then CHTC).
+  restore from bytes, finish → bitwise equal to the uninterrupted rollout. Passes on Mac CPU and a
+  Colab T4.
+- **M2 checks** (`drdiag.analysis.determinism`; `tests/test_determinism.py`, `scripts/m2_determinism.py`):
+  replay twice, no-op intervention at every layer, intervention has an effect, save/load of State +
+  params, fall replay. Pass on Mac CPU and a Colab A100-SXM4-40GB (2026-11-15); CHTC pending.
 - Deterministic mean action at evaluation; store all PRNG keys (command resampling, pushes, noise).
 - Tests (must pass before any diagnosis):
   1. Same state + same keys → bitwise-identical trajectory (twice, and after save/load round-trip).

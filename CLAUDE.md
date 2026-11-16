@@ -45,7 +45,7 @@ widening the randomization range.
   + history, calibrated height/tilt fall rule, state save/restore; slip rises monotonically as μ
   drops. Friction-range data for Q3 in `docs/06`.
 - **M2 in progress:** MLP-H policy with activations + interventions (`drdiag.policies`), bit-identical
-  to Brax's network; determinism checks pass on CPU. Next: Colab GPU, then CHTC container + GPU run.
+  to Brax's network; determinism checks pass on CPU and a Colab A100. Next: CHTC container + GPU run.
 
 ## 3. Locked decisions
 
