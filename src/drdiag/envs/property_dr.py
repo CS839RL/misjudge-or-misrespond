@@ -189,3 +189,8 @@ def wrap_for_training(
     env = brax_training.EpisodeWrapper(env, episode_length, action_repeat)
     env = wrapper.BraxAutoResetWrapper(env)
     return ResampleOnDone(env, sampler, spec)
+
+
+def wrap_for_training_from_config(env, dr_cfg: dict, **kwargs):
+    """`wrap_for_training` with the sampler and spec built from a run config's DR section."""
+    return wrap_for_training(env, RegionSampler.from_config(dr_cfg), spec_for(dr_cfg, env.mj_model), **kwargs)

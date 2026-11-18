@@ -25,7 +25,7 @@ from mujoco_playground import registry, wrapper
 from mujoco_playground.config import locomotion_params
 
 from drdiag import provenance
-from drdiag.envs import friction, go1
+from drdiag.envs import friction, go1, property_dr
 from drdiag.envs.samplers import RegionSampler
 from drdiag.policies import mlp_history
 
@@ -79,6 +79,9 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
     elif isinstance(dr, dict) and dr.get("type") == "friction_regions":
         # Floor friction only, resampled per episode; all other stock DR off (docs/06 Q7, Q18).
         wrap_env_fn = functools.partial(friction.wrap_for_training, sampler=RegionSampler.from_config(dr))
+    elif isinstance(dr, dict) and dr.get("type") in property_dr.REGION_TYPES:
+        # One property (e.g. payload), resampled per episode; all other stock DR off.
+        wrap_env_fn = functools.partial(property_dr.wrap_for_training_from_config, dr_cfg=dr)
     elif dr not in (None, "none"):
         raise ValueError(f"unknown domain_randomization: {dr}")
 
