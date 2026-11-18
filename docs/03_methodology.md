@@ -46,7 +46,17 @@ Implementation notes:
 - **Friction:** MuJoCo combines two geoms' friction by **max** unless `priority` differs. The stock
   scene's floor has `priority="1"` (feet 0), so the floor's `geom_friction[floor, 0]` is the
   effective sliding μ (stock DR randomizes exactly that). Keep the priority; verify slip vs. μ.
-- **Payload Δm:** add to torso `body_mass` (and scale/adjust inertia consistently).
+- **Payload Δm — implemented** (`drdiag.envs.property_dr`, spec `Payload`): Δm kg added at the
+  trunk's CoM, spread like the trunk: trunk `body_mass` = 5.204 + Δm, trunk `body_inertia` ×
+  (5.204 + Δm) / 5.204, CoM unchanged, `body_subtreemass` of trunk and world kept consistent.
+  `body_invweight0` (constraint softness only) stays nominal, as in Playground's mass DR (`06` Q21).
+  Same per-episode mechanics as friction: Δm in `state.info["payload_kg"]` (key in `"payload_rng"`),
+  `PropertyVmapWrapper.reset_at` for fixed-value grids, `property_dr.wrap_for_training` (or
+  `wrap_for_training_from_config`) as ppo.train's `wrap_env_fn`. Config:
+  `"domain_randomization": {"type": "payload_regions", …}` (`configs/payload_h15.json`).
+  **Verified (CPU):** standing ground reaction = (12.743 kg + Δm)·g to < 0.5% for Δm ≤ 4 kg
+  (`tests/test_payload_dr.py`). Example ranges *(pilot)*: train Δm ∈ [0, 5] kg, hole [2, 3],
+  rare band [3.5, 4.5]; beyond: Δm > 5. To be set from `scripts/payload_env_checks.py` (`06` Q22).
 - **Motor strength k:** "torque delivered vs. expected". **Verified (M0):** the Go1 actuators are
   MuJoCo `position` servos: `gainprm[0] = Kp = 35`, `biasprm = (0, −Kp, 0)` — i.e. **no actuator-side
   Kd**; the env's `Kd = 0.5` is passive **joint damping** (`dof_damping`). Torque limits

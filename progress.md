@@ -98,6 +98,14 @@ fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrat
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
 INVALID rate is 0.
 
+## Payload (Δm) — own pipeline, same design as friction
+
+- [x] Per-episode payload DR: `drdiag.envs.property_dr` (generic one-property wrapper, spec `Payload`); Δm in `state.info["payload_kg"]`; tests: standing ground force = (nominal + Δm)·g, resampled exactly at episode ends, deterministic, save/restore through the full env chain bitwise (`tests/test_payload_dr.py`, Mac/Linux CPU) — 2026-11-18
+- [x] Training from config (`"payload_regions"`), `configs/payload_h15.json` (placeholder ranges); tiny CPU run trains, saves, reloads — 2026-11-18
+- [x] Calibration script `scripts/payload_env_checks.py`; zero-action standing run on CPU: sag ~1.1 cm/kg, collapses from ~4 kg (`06` Q22) — 2026-11-18
+- [ ] Calibration with a walking policy (stock M0 policy, GPU): falls, height percentiles, fall-rule false positives vs Δm → choose ranges (`06` Q22)
+- [ ] Payload pilot policies: MLP-H, H = 15 and H = 1, 2–3 seeds
+
 ## After the pilot
 
 - [ ] **M5** GRU (decide training stack, 06 Q2) and RMA; RMA ẑ→z ground truth vs Variant A agreement ≥ τ_agree

@@ -94,6 +94,13 @@ uv run python scripts/m1_env_checks.py --run_dir runs/m0_stock_go1
 # M2 determinism checks (replay twice, no-op intervention, save/load, fall replay) -> JSON; GPU for real
 uv run python scripts/m2_determinism.py --run_dir runs/m0_stock_go1
 uv run python scripts/m2_determinism.py --config configs/m1_friction_h15.json --envs_per_mu 2 --seconds 2  # CPU, ~2 min
+
+# Payload (trunk mass) DR: MLP, 15-step history, height/tilt fall rule, payload common / rare / hole
+uv run python scripts/m0_train_stock.py --config configs/payload_h15.json --run_dir runs/payload_h15 --tiny
+
+# Payload calibration: falls, trunk sag and motor load vs payload -> <run_dir>/payload_env_checks.json
+uv run python scripts/payload_env_checks.py --run_dir runs/m0_stock_go1
+uv run python scripts/payload_env_checks.py --stand --out results/payload_stand_checks.json  # no policy
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
