@@ -17,6 +17,10 @@ Two modes:
     # no policy: zero action, i.e. the PD controllers hold the default standing pose
     python scripts/payload_env_checks.py --stand --out results/payload_stand_checks.json
 
+Falls are judged with the height/tilt rule (0.15 m / 60 deg) by default, even for a run trained with
+another rule (e.g. the stock M0 policy, whose upside-down-only rule misses collapses in the feet-only
+scene, where the trunk sinks through the floor). `--fall run` keeps the run's own rule.
+
 Writes <run_dir>/payload_env_checks.json (policy mode) or --out.
 """
 
@@ -114,6 +118,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run_dir", help="trained run to roll out")
     mode.add_argument("--stand", action="store_true", help="zero action (PD holds the standing pose)")
+    parser.add_argument("--fall", choices=["height_tilt", "run"], default="height_tilt",
+                        help="fall rule: height/tilt 0.15 m / 60 deg (default), or the run's own rule")
     parser.add_argument("--out", help="output JSON (default: <run_dir>/payload_env_checks.json)")
     parser.add_argument("--payloads", default=DEFAULT_PAYLOADS, help="comma-separated payloads in kg")
     parser.add_argument("--envs_per_value", type=int, default=32)
@@ -130,6 +136,9 @@ def main() -> None:
         out = Path(args.out or "results/payload_stand_checks.json")
     else:
         env, policy, record = stock.load_run(args.run_dir)
+        if args.fall == "height_tilt":  # same policy, env rebuilt with the height/tilt fall rule
+            env_cfg, _ = stock.resolve_configs(record["run_cfg"])
+            env = go1.make_env(record["run_cfg"]["env_name"], env_cfg, {**record["run_cfg"], "fall": DEFAULT_FALL})
         out = Path(args.out or Path(args.run_dir) / "payload_env_checks.json")
 
     # Sampler is irrelevant here: every env is reset at an explicit payload.
@@ -159,7 +168,7 @@ def main() -> None:
         "mode": "stand" if policy is None else "policy",
         "run_dir": None if args.stand else str(args.run_dir),
         "run_name": None if record is None else record["run_cfg"].get("run_name"),
-        "fall_rule": DEFAULT_FALL if record is None else record["run_cfg"].get("fall", {"rule": "stock"}),
+        "fall_rule": DEFAULT_FALL if (record is None or args.fall == "height_tilt") else record["run_cfg"].get("fall", {"rule": "stock"}),
         "device": str(jax.devices()[0]),
         "command_vx": None if policy is None else args.vx,
         "seconds": args.seconds,
