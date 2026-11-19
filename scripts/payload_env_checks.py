@@ -10,6 +10,11 @@ auto-reset) and reports, per payload:
   - forward-speed tracking (policy mode): mean |vx - command| while alive and past the settle
   - motor load: mean |actuator force| and the share of steps where any actuator is at its limit
 
+Conditions (policy mode): `--commands fixed` (default) holds a forward command `--vx`;
+`--commands random` lets the env sample and resample commands as in training (vx up to 1.5 m/s,
+vy 0.8, yaw rate 1.2). `--pushes` turns on the env's random velocity kicks (off in the stock config).
+Tracking error is |v_xy - command_xy| either way.
+
 Two modes:
 
     # a trained policy (deterministic action, fixed forward command)
@@ -38,7 +43,7 @@ from drdiag.envs.samplers import RegionSampler
 from drdiag.train import stock
 
 ENV_NAME = "Go1JoystickFlatTerrain"
-DEFAULT_PAYLOADS = "0,1,2,3,4,5,6,7,8,9,10"
+DEFAULT_PAYLOADS = "0,2,4,6,8,10,12,15,18,21,25,30"
 DEFAULT_FALL = {"rule": "height_tilt", "min_trunk_height": 0.15, "max_tilt_deg": 60}
 
 
@@ -61,7 +66,8 @@ def make_rollout(venv, policy, n_steps: int):
                 "done": s.done,
                 "height": jax.vmap(base.trunk_height)(s.data),
                 "tilt_deg": jax.vmap(base.tilt_deg)(s.data),
-                "vx": jax.vmap(base.get_local_linvel)(s.data)[:, 0],
+                "v_xy": jax.vmap(base.get_local_linvel)(s.data)[:, :2],
+                "cmd_xy": s.info["command"][:, :2],
                 "act_force": force.mean(axis=-1),
                 "saturated": (force >= 0.999 * limit).any(axis=-1),
             }
@@ -72,7 +78,7 @@ def make_rollout(venv, policy, n_steps: int):
     return rollout
 
 
-def summarize(rec: dict, dt: float, settle_steps: int, vx_cmd: float | None, candidate: dict) -> dict:
+def summarize(rec: dict, dt: float, settle_steps: int, track: bool, candidate: dict) -> dict:
     done = rec["done"].astype(bool)  # (T, N)
     n_steps, _ = done.shape
     fell = done.any(axis=0)
@@ -88,9 +94,10 @@ def summarize(rec: dict, dt: float, settle_steps: int, vx_cmd: float | None, can
         "saturated_step_share": float(rec["saturated"][live].mean()) if live.any() else None,
         "walking_envs": int((~fell).sum()),
     }
-    if vx_cmd is not None and live.any():
-        out["mean_abs_vx_error"] = float(np.abs(rec["vx"][live] - vx_cmd).mean())
-        out["mean_vx"] = float(rec["vx"][live].mean())
+    if track and live.any():
+        err = np.linalg.norm(rec["v_xy"] - rec["cmd_xy"], axis=-1)
+        out["mean_xy_tracking_error"] = float(err[live].mean())
+        out["mean_vx"] = float(rec["v_xy"][..., 0][live].mean())
 
     walking = past_settle & ~fell[None, :]
     h, tilt = rec["height"][walking], rec["tilt_deg"][walking]
@@ -124,7 +131,9 @@ def main() -> None:
     parser.add_argument("--payloads", default=DEFAULT_PAYLOADS, help="comma-separated payloads in kg")
     parser.add_argument("--envs_per_value", type=int, default=32)
     parser.add_argument("--seconds", type=float, default=10.0)
-    parser.add_argument("--vx", type=float, default=1.0)
+    parser.add_argument("--commands", choices=["fixed", "random"], default="fixed")
+    parser.add_argument("--vx", type=float, default=1.0, help="forward command for --commands fixed")
+    parser.add_argument("--pushes", action="store_true", help="enable the env's random velocity kicks")
     parser.add_argument("--candidate_min_height", type=float, default=0.15)
     parser.add_argument("--candidate_max_tilt_deg", type=float, default=60.0)
     args = parser.parse_args()
@@ -136,9 +145,13 @@ def main() -> None:
         out = Path(args.out or "results/payload_stand_checks.json")
     else:
         env, policy, record = stock.load_run(args.run_dir)
-        if args.fall == "height_tilt":  # same policy, env rebuilt with the height/tilt fall rule
-            env_cfg, _ = stock.resolve_configs(record["run_cfg"])
-            env = go1.make_env(record["run_cfg"]["env_name"], env_cfg, {**record["run_cfg"], "fall": DEFAULT_FALL})
+        # Same policy; env rebuilt with the chosen fall rule and push setting.
+        run_cfg = dict(record["run_cfg"])
+        if args.fall == "height_tilt":
+            run_cfg["fall"] = DEFAULT_FALL
+        env_cfg, _ = stock.resolve_configs(run_cfg)
+        env_cfg.pert_config.enable = bool(args.pushes)
+        env = go1.make_env(run_cfg["env_name"], env_cfg, run_cfg)
         out = Path(args.out or Path(args.run_dir) / "payload_env_checks.json")
 
     # Sampler is irrelevant here: every env is reset at an explicit payload.
@@ -153,14 +166,14 @@ def main() -> None:
     for i, kg in enumerate(payloads):
         keys = jax.random.split(jax.random.PRNGKey(1000 + i), args.envs_per_value)
         state = venv.reset_at(keys, jp.full((args.envs_per_value,), kg))
-        if policy is not None:
+        if policy is not None and args.commands == "fixed":
             state = go1.set_fixed_command(state, args.vx)
         rec = jax.tree_util.tree_map(np.asarray, rollout(state))
-        r = summarize(rec, env.dt, settle, None if policy is None else args.vx, candidate)
+        r = summarize(rec, env.dt, settle, policy is not None, candidate)
         per_value[f"{kg:g}"] = r
         print(
             f"payload {kg:5.2f} kg  falls {r['fall_rate']:.2f}  height median {r.get('height_median', float('nan')):.3f}"
-            f"  p0.1 {r.get('height_p0.1', float('nan')):.3f}  |vx err| {r.get('mean_abs_vx_error', float('nan')):.3f}"
+            f"  p0.1 {r.get('height_p0.1', float('nan')):.3f}  |v err| {r.get('mean_xy_tracking_error', float('nan')):.3f}"
             f"  saturated {r['saturated_step_share'] if r['saturated_step_share'] is not None else float('nan'):.3f}"
         )
 
@@ -170,7 +183,9 @@ def main() -> None:
         "run_name": None if record is None else record["run_cfg"].get("run_name"),
         "fall_rule": DEFAULT_FALL if (record is None or args.fall == "height_tilt") else record["run_cfg"].get("fall", {"rule": "stock"}),
         "device": str(jax.devices()[0]),
-        "command_vx": None if policy is None else args.vx,
+        "commands": None if policy is None else args.commands,
+        "command_vx": args.vx if (policy is not None and args.commands == "fixed") else None,
+        "pushes": bool(args.pushes) and policy is not None,
         "seconds": args.seconds,
         "envs_per_value": args.envs_per_value,
         "candidate_rule": candidate,
