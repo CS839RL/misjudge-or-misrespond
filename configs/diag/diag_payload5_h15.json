@@ -1,0 +1,29 @@
+{
+  "run_name": "diag_payload5_h15",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 15
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": {
+    "type": "payload_regions",
+    "train_range": [
+      0.0,
+      5.0
+    ],
+    "rho_rare": 0.05
+  },
+  "seed": 0,
+  "_note": "payload_h15 with payload uniform in 0-5 kg (no hole/rare): is the heavy payload range the cause?"
+}

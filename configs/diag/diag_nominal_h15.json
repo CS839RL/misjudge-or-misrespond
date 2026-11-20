@@ -1,0 +1,22 @@
+{
+  "run_name": "diag_nominal_h15",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 15
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": "none",
+  "seed": 0,
+  "_note": "payload_h15 with no randomization: do the actor obs (no linvel, H=15) and the height/tilt fall rule alone stop the policy from walking?"
+}
