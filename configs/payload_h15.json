@@ -5,7 +5,8 @@
     "impl": "jax"
   },
   "ppo_overrides": {
-    "discounting": 0.97
+    "discounting": 0.97,
+    "num_timesteps": 1000000000
   },
   "obs": {
     "strip_linvel": true,
