@@ -148,6 +148,15 @@ With `intervention=None` the output must be bit-identical to the plain network (
 - Controls: (a) same probe on a randomly initialized network of the same architecture,
   (b) shuffled labels (shuffle at episode level). H1: R² ≥ τ_probe and clearly above both.
 - Also fit at l+1 for the R3 check.
+- **Implemented (2026-11-20):** `drdiag.analysis.record` (`record_activations`: rows every `stride`
+  steps while the robot is up and after `settle_s`, random commands by default; property, key and
+  regions come from the run config via `property_eval`, so payload and friction runs work alike;
+  `control_activations`: random-init network, trained normalizer, same observations) and
+  `drdiag.analysis.probes` (`fit_probe`: standardize, ridge path from one SVD per fold, outer
+  GroupKFold(5) by episode for out-of-fold R², inner GroupKFold(3) for α over 10^-2…10^4; probes
+  returned in raw activation units; `probe_layers`: real / shuffled-by-episode / random-init, R², MAE
+  and bias per region; beyond rows predicted by the probe fitted on all in-range rows, never fitted
+  on). Entry point `scripts/probe_run.py`. Tests: `tests/test_probes.py`.
 
 ## 5. Decisive layer via targeted patching (H2)
 

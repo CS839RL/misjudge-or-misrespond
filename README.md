@@ -101,6 +101,9 @@ uv run python scripts/m0_train_stock.py --config configs/payload_h15.json --run_
 # Payload calibration: falls, trunk sag and motor load vs payload -> <run_dir>/payload_env_checks.json
 uv run python scripts/payload_env_checks.py --run_dir runs/m0_stock_go1
 uv run python scripts/payload_env_checks.py --stand --out results/payload_stand_checks.json  # no policy
+
+# Probes (H1): activations on a grid over the run's property, ridge probe per layer with controls
+uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/probe/
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
