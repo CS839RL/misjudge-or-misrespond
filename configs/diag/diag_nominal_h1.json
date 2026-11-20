@@ -1,0 +1,22 @@
+{
+  "run_name": "diag_nominal_h1",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 1
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": "none",
+  "seed": 0,
+  "_note": "no randomization, no base velocity, no history: is removing the velocity alone what stops walking?"
+}
