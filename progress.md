@@ -77,8 +77,8 @@ Friction pilot (Amogh; branch `amogh/m3-friction`). Payload has its own track (H
 - [x] Pilot configs `configs/m3_friction_h15.json` (1B steps, 06 Q23) and `configs/m3_friction_h1.json` (200M); first-guess ranges train [0.2, 0.8], rare [0.2, 0.25], hole [0.32, 0.4] (03 §1, 06 Q3) — 2026-11-22
 - [x] CHTC job files `scripts/chtc/train.sub` (seeds 0–2, auto-resume) and `eval.sub`; Colab route `notebooks/02_m3_friction.ipynb` — 2026-11-22 (not yet run)
 - [ ] MLP-H, H = 15, friction, 2–3 seeds
-- [ ] MLP-H, H = 1 (control), 2–3 seeds
-- [ ] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3)
+- [~] MLP-H, H = 1 (control), 2–3 seeds — s0 done (ranges v3, Colab A100, 213M steps in 14 min, reward 26.4, `MyDrive/drdiag_runs/m3_friction_h1_s0`) — 2026-11-22
+- [~] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3) — v3 kept after `m3_friction_h1_s0`: rare 4.4% vs common 0.2%, beyond 34–100%; hole 0.5% (no excess for H = 1; recheck with H = 15) — 2026-11-22
 - [x] Evaluation sweep over the μ grid → `episodes` parquet table — `drdiag.analysis.evaluate`, `scripts/m3_eval.py`; tested on CPU (`tests/test_evaluate.py`) — 2026-11-22
 - [x] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table, each replayed once at collection (`replay_reproduced`; INVALID must be 0) — CPU, 2026-11-22
 - [ ] Evaluation + fall collection of the pilot policies on the CHTC diagnosis GPU model
@@ -114,6 +114,8 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-22** — Ranges v3 on `m3_friction_h1_s0`: rare band 4.4% vs common 0.2%, beyond 34–100%, hole 0.5%
+  (no excess again; a property of friction for H = 1). v3 kept; remaining pilot runs started.
 - **2026-11-22** — First friction pilot (`m3_friction_h1_s0`, ranges v2, Colab A100): walks (reward 26.3 in
   14 min), fall rule 0 false positives, falls 100/80/14% at μ 0.05/0.1/0.15, rare band 3.6%, hole 1% (no
   excess over common). Ranges v3 (06 Q3); fixed region labels at range edges (float32 0.8 counted as beyond).
