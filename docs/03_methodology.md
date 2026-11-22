@@ -160,6 +160,18 @@ With `intervention=None` the output must be bit-identical to the plain network (
 
 ## 5. Decisive layer via targeted patching (H2)
 
+**Order changed (2026-11-21, payload first):** step 1 is a *set-reading* patch with no donor episode
+(`drdiag.analysis.patching`, `scripts/patch_run.py`): hold the true value at a recipient θ, move the
+layer along the probe direction every step so the probe reads a target T, and compare with unpatched
+robots at θ and at T (paired by reset key and commands). Effect = fraction of the θ→T change in
+standardized gait features (height, vx, torque, duty factor, step frequency, swing-foot height, mean
+thigh and calf angle) and, separately, in the mean action. Control: K random unit directions moved by
+the same amount every step. This is the same intervention as the diagnosis (Variant A) and needs no
+phase matching; a dose-response over T is direct evidence of use. The donor/recipient swap below is
+step 2. Reason: for payload the gait gap between donors is small (2–3 cm trunk height between 2 and
+13 kg), so a phase-matched fraction-of-gap metric on one pair would be noisy.
+
+
 - Choose donor/recipient pairs (θ_d, θ_r) both in the common region with a **large gait gap**
   (e.g., μ = 0.3 vs 1.0); identical seeds, command, initial state.
 - At matched gait phase (from foot-contact timing — there is no phase clock; `06` Q19), for each layer l, replace the recipient's component

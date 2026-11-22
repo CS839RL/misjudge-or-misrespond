@@ -104,6 +104,10 @@ uv run python scripts/payload_env_checks.py --stand --out results/payload_stand_
 
 # Probes (H1): activations on a grid over the run's property, ridge probe per layer with controls
 uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/probe/
+uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0 --reuse --probe mlp   # nonlinear side experiment
+
+# Patching (H2, step 1): set the probe reading at each layer, compare with random directions
+uv run python scripts/patch_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/patch/
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
