@@ -11,11 +11,11 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 
 ## Admin / team
 
-- [x] Private Git remote created: github.com/fluorspar20/misjudge-or-misrespond — 2026-11-14; teammates added as collaborators 2026-11-15
+- [x] Private Git remote created — 2026-11-14; teammates added 2026-11-15; moved to **github.com/CS839RL/misjudge-or-misrespond** (2026-11-22). Work happens on branches (`<name>/<topic>`)
 - [ ] Colab: `GITHUB_TOKEN` secret set up (read-only, fine-grained)
 - [~] CHTC account with GPU Lab access (`+WantGPULab`) for each member who runs jobs — Amogh has access (2026-11-15)
 - [ ] Pick the CHTC GPU model used for all fall collection + replay (`condor_status -compact -constraint 'TotalGpus > 0'`)
-- [ ] Property ownership decided (06 Q1)
+- [x] Property ownership decided (06 Q1): Amogh — friction, Himil — payload, Shivam — motor strength (2026-11-22)
 - [ ] Proposal PDF revised: §3.4, §3.5, §4 H4, §5, §6 (02 "Proposal edits"), τ_probe / τ_agree (06 Q4), H3 rationale (06 Q9)
 
 ## M0 — Environment setup
@@ -71,12 +71,17 @@ fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrat
 
 ## M3 — Train pilot policies and collect falls
 
-- [ ] Training resumable from checkpoint (CHTC 12 h / 24 h limits)
+Friction pilot (Amogh; branch `amogh/m3-friction`). Payload has its own track (Himil, see the Payload section).
+
+- [x] Training resumable from checkpoint (CHTC 12 h / 24 h limits) — `scripts/train.py --resume`, per-segment checkpoint dirs, segments recorded in `config.json`; resume from an earlier checkpoint tested on CPU (not bitwise equal to an uninterrupted run: Brax restores params only) — 2026-11-22
+- [x] Pilot configs `configs/m3_friction_h15.json` (1B steps, 06 Q23) and `configs/m3_friction_h1.json` (200M); first-guess ranges train [0.2, 0.8], rare [0.2, 0.25], hole [0.32, 0.4] (03 §1, 06 Q3) — 2026-11-22
+- [x] CHTC job files `scripts/chtc/train.sub` (seeds 0–2, auto-resume) and `eval.sub`; Colab route `notebooks/02_m3_friction.ipynb` — 2026-11-22 (not yet run)
 - [ ] MLP-H, H = 15, friction, 2–3 seeds
 - [ ] MLP-H, H = 1 (control), 2–3 seeds
 - [ ] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3)
-- [ ] Evaluation sweep over the μ grid → `episodes` parquet table
-- [ ] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table
+- [x] Evaluation sweep over the μ grid → `episodes` parquet table — `drdiag.analysis.evaluate`, `scripts/m3_eval.py`; tested on CPU (`tests/test_evaluate.py`) — 2026-11-22
+- [x] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table, each replayed once at collection (`replay_reproduced`; INVALID must be 0) — CPU, 2026-11-22
+- [ ] Evaluation + fall collection of the pilot policies on the CHTC diagnosis GPU model
 - [ ] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule still 0 false positives on walking robots
 
 **Done when:** fall-rate vs μ curve shows elevated falls in rare/hole/beyond and low falls in common;
@@ -109,6 +114,11 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-22** — Repo moved to CS839RL; ownership: Amogh friction, Himil payload, Shivam motor strength.
+  M3 friction code on `amogh/m3-friction`: resumable training, pilot configs (H = 15 at 1B steps after
+  Himil's Q23 finding), evaluation sweep + fall collection with replay check, CHTC train/eval jobs, Colab
+  notebook. Found that two differently compiled rollouts of the same dynamics diverge on CPU, so fall
+  collection and replay share one compiled step (docs/04 §Determinism, 06 Q25).
 - **2026-11-15** — M2 determinism checks all pass on a Colab A100 (M0 policy and random-init H = 15).
   Remaining M2: CHTC container + the same checks on the chosen CHTC GPU model.
 - **2026-11-15** — M2 started. MLP-H policy network with activations + interventions, bit-identical to

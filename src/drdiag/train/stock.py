@@ -7,6 +7,13 @@ M2 with the stock network (e.g. the M0 run) load and behave unchanged.
 A run directory holds `config.json` (everything needed to reproduce it), `params.pkl` (final
 Brax params: normalizer, policy, value) and `progress.jsonl`. Orbax step checkpoints go in
 `checkpoints/` so training can resume (CHTC jobs are time-limited).
+
+Resuming (`train(..., resume=True)`) restarts from the latest checkpoint and trains only the
+remaining steps. Brax restores the normaliser, policy and value params but not the optimiser
+state, the env states or the step count, so a resumed run is not bitwise identical to an
+uninterrupted one; each segment is recorded in `config.json["segments"]`. Each segment writes its
+checkpoints to its own `checkpoints/seg_<start step>/` (Brax names checkpoints by the segment's own
+step count, so segments would otherwise overwrite each other).
 """
 
 import functools
@@ -17,6 +24,7 @@ from typing import Any, Callable
 
 import jax
 from brax.io import model as brax_model
+from brax.training import checkpoint
 from brax.training.acme import running_statistics
 from brax.training.agents.ppo import networks as ppo_networks
 from brax.training.agents.ppo import train as ppo
@@ -49,21 +57,60 @@ def make_networks(env, ppo_cfg: config_dict.ConfigDict) -> ppo_networks.PPONetwo
     )
 
 
-def train(run_cfg: dict, run_dir: str | Path) -> Path:
+def latest_checkpoint(run_dir: str | Path) -> tuple[Path, int] | None:
+    """(path, global env step) of the newest checkpoint in a run dir, or None.
+
+    Layout: checkpoints/seg_<start>/<local step> (resumable runs) or checkpoints/<step> (older runs).
+    """
+    root = Path(run_dir) / "checkpoints"
+    found = []
+    for seg in root.glob("seg_*") if root.exists() else ():
+        start = int(seg.name[len("seg_") :])
+        found += [(start + int(c.name), c) for c in seg.iterdir() if c.is_dir() and c.name.isdigit()]
+    if root.exists():
+        found += [(int(c.name), c) for c in root.iterdir() if c.is_dir() and c.name.isdigit()]
+    if not found:
+        return None
+    step, path = max(found)
+    return path, step
+
+
+def train(run_cfg: dict, run_dir: str | Path, resume: bool = False) -> Path:
     run_dir = Path(run_dir).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     env_cfg, ppo_cfg = resolve_configs(run_cfg)
     env_name = run_cfg["env_name"]
 
-    record = {
-        "run_cfg": run_cfg,
-        "env_cfg": env_cfg.to_dict(),
-        "ppo_cfg": ppo_cfg.to_dict(),
-        "versions": provenance.versions(),
+    segment = {
         "git_commit": provenance.git_commit(),
         "devices": [str(d) for d in jax.devices()],
         "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "start_step": 0,
+        "restored_from": None,
     }
+    ckpt = latest_checkpoint(run_dir) if resume else None
+    if resume and (run_dir / "config.json").exists():
+        record = json.loads((run_dir / "config.json").read_text())
+        if record["run_cfg"] != run_cfg:
+            raise ValueError(f"{run_dir}: config.json has a different run config; refusing to resume")
+        if record["versions"] != provenance.versions():
+            raise ValueError(f"{run_dir}: trained with {record['versions']}; resume with the same versions")
+    else:
+        if (run_dir / "params.pkl").exists() or latest_checkpoint(run_dir):
+            raise ValueError(f"{run_dir} already holds a run; pass resume=True or use a new run dir")
+        record = {
+            "run_cfg": run_cfg,
+            "env_cfg": env_cfg.to_dict(),
+            "ppo_cfg": ppo_cfg.to_dict(),
+            "versions": provenance.versions(),
+            "git_commit": segment["git_commit"],
+            "devices": segment["devices"],
+            "started": segment["started"],
+            "segments": [],
+        }
+    if ckpt is not None:
+        segment["restored_from"], segment["start_step"] = str(ckpt[0].relative_to(run_dir)), ckpt[1]
+    record.setdefault("segments", []).append(segment)
     (run_dir / "config.json").write_text(json.dumps(record, indent=2, default=str))
 
     env = go1.make_env(env_name, env_cfg, run_cfg)
@@ -82,11 +129,25 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
     elif dr not in (None, "none"):
         raise ValueError(f"unknown domain_randomization: {dr}")
 
+    offset = segment["start_step"]
+    if offset:
+        remaining = int(params["num_timesteps"]) - offset
+        if remaining <= 0:
+            print(f"checkpoint at step {offset:,} already reaches num_timesteps; exporting it")
+            brax_model.save_params(str(run_dir / "params.pkl"), checkpoint.load(ckpt[0]))
+            return run_dir
+        # Keep roughly the same eval/checkpoint spacing for the rest of the run.
+        params["num_evals"] = max(2, round(params.get("num_evals", 10) * remaining / params["num_timesteps"]))
+        params["num_timesteps"] = remaining
+        params["restore_checkpoint_path"] = str(ckpt[0])
+        print(f"resuming from {ckpt[0]} at step {offset:,}; {remaining:,} steps left")
+
     progress_path = run_dir / "progress.jsonl"
     t0 = time.monotonic()
 
     def progress(step: int, metrics: dict[str, Any]) -> None:
-        row = {"step": int(step), "wall_s": round(time.monotonic() - t0, 1)}
+        step = offset + int(step)
+        row = {"step": step, "wall_s": round(time.monotonic() - t0, 1), "segment": len(record["segments"]) - 1}
         row.update({k: float(v) for k, v in metrics.items() if k.startswith("eval/episode_")})
         with progress_path.open("a") as f:
             f.write(json.dumps(row) + "\n")
@@ -99,7 +160,7 @@ def train(run_cfg: dict, run_dir: str | Path) -> Path:
         network_factory=functools.partial(mlp_history.make_ppo_networks, **network_kwargs),
         seed=run_cfg["seed"],
         progress_fn=progress,
-        save_checkpoint_path=str(run_dir / "checkpoints"),
+        save_checkpoint_path=str(run_dir / "checkpoints" / f"seg_{offset:012d}"),
         num_eval_envs=num_eval_envs,
         **params,
     )

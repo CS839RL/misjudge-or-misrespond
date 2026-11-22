@@ -1,0 +1,41 @@
+# Evaluation sweep + fall collection for trained runs. From the repo root on the submit node, after
+# training (runs in out/<RUN>/):
+#   scripts/chtc/package_code.sh
+#   condor_submit scripts/chtc/eval.sub RUN=m3_friction_h15_s0
+# Results come back as out/<RUN>_eval/ (episodes.parquet, falls.parquet, states/, summary.json).
+# Exit code 1 = some saved fall did not replay (INVALID, CLAUDE.md §5) — look at summary.json.
+#
+# Fall States are only replayable on the GPU model they were collected on: once the diagnosis GPU
+# model is chosen, set GPU_MODEL (exactly as `condor_status ... -af CUDADeviceName` prints it) and
+# collect every fall used for diagnosis with it.
+
+NETID = CHANGE_ME
+IMAGE = drdiag_v1.sif
+# GPU_MODEL = NVIDIA A100-SXM4-80GB
+
+universe        = container
+container_image = osdf:///chtc/staging/$(NETID)/$(IMAGE)
+
+executable = scripts/chtc/run.sh
+# config.json and params.pkl arrive in the job's top directory, so the run dir is "."
+arguments            = scripts/m3_eval.py --run_dir . --out_dir out/$(RUN)_eval
+transfer_input_files = drdiag_code.tar.gz, out/$(RUN)/config.json, out/$(RUN)/params.pkl
+transfer_output_files = out
+
+request_gpus        = 1
+gpus_minimum_memory = 16000
++WantGPULab         = true
++GPUJobLength       = "short"
+if defined GPU_MODEL
+  require_gpus = (DeviceName == "$(GPU_MODEL)")
+endif
+
+request_cpus   = 4
+request_memory = 32GB
+request_disk   = 20GB
+
+log    = logs/eval_$(RUN)_$(Cluster).log
+output = logs/eval_$(RUN)_$(Cluster).out
+error  = logs/eval_$(RUN)_$(Cluster).err
+
+queue

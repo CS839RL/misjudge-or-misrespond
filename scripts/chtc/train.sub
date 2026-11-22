@@ -1,0 +1,44 @@
+# Train policies on CHTC GPUs: one job per (config, seed). From the repo root on the submit node:
+#   scripts/chtc/package_code.sh
+#   mkdir -p logs out
+#   condor_submit scripts/chtc/train.sub                              # CONFIG below, seeds 0 1 2
+#   condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h1
+#   condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h15 RESUME=1   # continue cut-off runs from out/<run>/
+# Each run comes back as out/<CONFIG>_s<SEED>/ (config.json, params.pkl, progress.jsonl, checkpoints/).
+# Runs always start with --resume, so a resubmitted job continues from its newest checkpoint.
+
+NETID  = CHANGE_ME
+IMAGE  = drdiag_v1.sif
+CONFIG = m3_friction_h15
+
+RUN = $(CONFIG)_s$(SEED)
+
+universe        = container
+container_image = osdf:///chtc/staging/$(NETID)/$(IMAGE)
+
+executable = scripts/chtc/run.sh
+arguments  = scripts/train.py --config configs/$(CONFIG).json --seed $(SEED) --run_dir out/$(RUN) --resume
+if defined RESUME
+  transfer_input_files = drdiag_code.tar.gz, out/$(RUN)
+  environment          = "DRDIAG_RESTORE=$(RUN)"
+else
+  transfer_input_files = drdiag_code.tar.gz
+endif
+transfer_output_files   = out
+# Bring back what exists if the job is evicted, so it can be resumed (RESUME=1).
+when_to_transfer_output = ON_EXIT_OR_EVICT
+
+request_gpus        = 1
+gpus_minimum_memory = 16000
++WantGPULab         = true
++GPUJobLength       = "short"
+
+request_cpus   = 4
+request_memory = 32GB
+request_disk   = 20GB
+
+log    = logs/train_$(RUN)_$(Cluster).log
+output = logs/train_$(RUN)_$(Cluster).out
+error  = logs/train_$(RUN)_$(Cluster).err
+
+queue SEED in (0, 1, 2)
