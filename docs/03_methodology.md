@@ -21,9 +21,10 @@ For each property, a 1-D sampler over the training range with four regions:
 
 Example for friction *(pilot)*: train μ ∈ [0.2, 1.2], hole [0.45, 0.55], rare band chosen on the
 other side of the range (e.g. [0.9, 1.0]) or adjacent — decide in pilot; beyond: μ < 0.2.
-**Friction pilot v2 (2026-11-22, first guess, `configs/m3_friction_*.json`, 06 Q3):** train [0.2, 0.8],
-rare band [0.2, 0.25] (ρ = 0.05), hole [0.32, 0.4]; beyond = μ < 0.2 (and > 0.8 as a check). Moved down
-because friction barely affects walking above ≈ 0.5 (M1 slip data).
+**Friction pilot v3 (2026-11-22, `configs/m3_friction_*.json`, 06 Q3):** train [0.14, 0.8], rare band
+[0.14, 0.18] (ρ = 0.05), hole [0.22, 0.4]; beyond = μ < 0.14 (and 1.0 as a check). v2 (train [0.2, 0.8],
+rare [0.2, 0.25], hole [0.32, 0.4]) gave no excess hole falls (1%, same as common) and a weak rare band
+(3.6%); v3 puts the rare band where the fall rate rises fastest and widens the hole.
 Goal: falls in rare/hole/beyond frequent enough to study (tens–hundreds per policy) but not
 universal.
 

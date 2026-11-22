@@ -114,6 +114,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-22** — First friction pilot (`m3_friction_h1_s0`, ranges v2, Colab A100): walks (reward 26.3 in
+  14 min), fall rule 0 false positives, falls 100/80/14% at μ 0.05/0.1/0.15, rare band 3.6%, hole 1% (no
+  excess over common). Ranges v3 (06 Q3); fixed region labels at range edges (float32 0.8 counted as beyond).
 - **2026-11-22** — Repo moved to CS839RL; ownership: Amogh friction, Himil payload, Shivam motor strength.
   M3 friction code on `amogh/m3-friction`: resumable training, pilot configs (H = 15 at 1B steps after
   Himil's Q23 finding), evaluation sweep + fall collection with replay check, CHTC train/eval jobs, Colab

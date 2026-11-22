@@ -105,15 +105,18 @@ def evaluate(
     reset_at = jax.jit(penv.venv.reset_at)
     rid, device, commit = run_id(record), provenance.device_kind(), provenance.git_commit()
 
-    all_values = np.repeat(np.asarray(values, np.float32), episodes_per_value)
+    # Labels and tables use the configured values exactly; the simulator gets float32. (In float32,
+    # 0.8 is 0.80000001, which the region test would call beyond a [., 0.8] training range.)
+    all_values = np.repeat(np.asarray(values, np.float64), episodes_per_value)
+    regions = {float(v): penv.region(float(v)) for v in values}
     root = jax.random.PRNGKey(seed)
     episodes, falls = [], []
     t_start = time.monotonic()
     for b, start in enumerate(range(0, len(all_values), batch_size)):
         ep = np.arange(start, min(start + batch_size, len(all_values)))
-        vals = all_values[ep]
+        vals = all_values[ep]  # float64, as configured
         keys = jax.vmap(lambda i: jax.random.fold_in(root, i))(jp.asarray(ep))
-        state0 = reset_at(keys, jp.asarray(vals))
+        state0 = reset_at(keys, jp.asarray(vals, jp.float32))
         if commands == "fixed":
             state0 = go1.set_fixed_command(state0, vx)
 
@@ -128,7 +131,7 @@ def evaluate(
         for i, e in enumerate(ep):
             f = int(first[i])
             episodes.append({
-                "run_id": rid, "property": penv.name, "value": float(vals[i]), "region": penv.region(vals[i]),
+                "run_id": rid, "property": penv.name, "value": float(vals[i]), "region": regions[float(vals[i])],
                 "episode": int(e), "batch": b, "env_index": i, "fell": f >= 0,
                 "fall_time_s": (f + 1) * dt if f >= 0 else np.nan,
                 "survived_s": (f + 1) * dt if f >= 0 else num_steps * dt,
@@ -160,7 +163,7 @@ def evaluate(
             rfirst = replay.first_done(rfell)
             for i in np.flatnonzero(first >= 0):
                 falls.append({
-                    "run_id": rid, "property": penv.name, "value": float(vals[i]), "region": penv.region(vals[i]),
+                    "run_id": rid, "property": penv.name, "value": float(vals[i]), "region": regions[float(vals[i])],
                     "episode": int(ep[i]), "batch": b, "env_index": int(i),
                     "fall_time_s": (int(first[i]) + 1) * dt, "delta_s": float(delta),
                     "has_state": bool(has[i]), "save_index": int(targets[k, i]) if has[i] else None,

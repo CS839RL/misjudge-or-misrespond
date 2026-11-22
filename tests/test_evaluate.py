@@ -25,7 +25,7 @@ RUN_CFG = {
     },
     "seed": 3,
 }
-VALUES = [0.05, 0.36, 1.0]  # beyond, hole, beyond (high)
+VALUES = [0.05, 0.36, 0.8]  # beyond, hole, top of the training range (float32 0.8 > 0.8)
 EPS, SECONDS, DELTAS = 3, 2.0, [0.1, 0.4]
 
 
@@ -55,7 +55,7 @@ def test_tables(result):
     _, _, _, out, episodes, falls = result
     assert len(episodes) == len(VALUES) * EPS
     assert sorted(episodes["episode"]) == list(range(len(VALUES) * EPS))
-    assert dict(zip(episodes["value"].round(3), episodes["region"])) == {0.05: "beyond", 0.36: "hole", 1.0: "beyond"}
+    assert dict(zip(episodes["value"].round(3), episodes["region"])) == {0.05: "beyond", 0.36: "hole", 0.8: "common"}
     assert episodes["run_id"].eq("test_eval_s3").all()
     assert episodes["fell"].sum() >= 3, "untrained policy should fall"
     assert len(falls) == episodes["fell"].sum() * len(DELTAS)
