@@ -74,15 +74,15 @@ fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrat
 Friction pilot (Amogh; branch `amogh/m3-friction`). Payload has its own track (Himil, see the Payload section).
 
 - [x] Training resumable from checkpoint (CHTC 12 h / 24 h limits) — `scripts/train.py --resume`, per-segment checkpoint dirs, segments recorded in `config.json`; resume from an earlier checkpoint tested on CPU (not bitwise equal to an uninterrupted run: Brax restores params only) — 2026-11-22
-- [x] Pilot configs `configs/m3_friction_h15.json` (1B steps, 06 Q23) and `configs/m3_friction_h1.json` (200M); first-guess ranges train [0.2, 0.8], rare [0.2, 0.25], hole [0.32, 0.4] (03 §1, 06 Q3) — 2026-11-22
+- [x] Pilot configs `configs/m3_friction_h15.json` (1B steps, 06 Q23; 3B after s0, 06 Q26) and `configs/m3_friction_h1.json` (200M); first-guess ranges train [0.2, 0.8], rare [0.2, 0.25], hole [0.32, 0.4] (03 §1, 06 Q3) — 2026-11-22
 - [x] CHTC job files `scripts/chtc/train.sub` (seeds 0–2, auto-resume) and `eval.sub`; Colab route `notebooks/02_m3_friction.ipynb` — 2026-11-22 (not yet run)
-- [ ] MLP-H, H = 15, friction, 2–3 seeds
+- [~] MLP-H, H = 15, friction, 2–3 seeds — s0 at 1B (45 min, A100) still on the standing plateau: reward 19.7, tracking error 0.44 m/s, falls 1–6% in common; extending to 3B (06 Q26) — 2026-11-22
 - [~] MLP-H, H = 1 (control), 2–3 seeds — s0 done (ranges v3, Colab A100, 213M steps in 14 min, reward 26.4, `MyDrive/drdiag_runs/m3_friction_h1_s0`) — 2026-11-22
 - [~] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3) — v3 kept after `m3_friction_h1_s0`: rare 4.4% vs common 0.2%, beyond 34–100%; hole 0.5% (no excess for H = 1; recheck with H = 15) — 2026-11-22
 - [x] Evaluation sweep over the μ grid → `episodes` parquet table — `drdiag.analysis.evaluate`, `scripts/m3_eval.py`; tested on CPU (`tests/test_evaluate.py`) — 2026-11-22
 - [x] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table, each replayed once at collection (`replay_reproduced`; INVALID must be 0) — CPU, 2026-11-22
 - [ ] Evaluation + fall collection of the pilot policies on the CHTC diagnosis GPU model
-- [ ] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule still 0 false positives on walking robots
+- [~] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule still 0 false positives on walking robots — h1 s0 and h15 s0 (1B): 0 false positives, slip monotonic — 2026-11-22
 
 **Done when:** fall-rate vs μ curve shows elevated falls in rare/hole/beyond and low falls in common;
 ≥ 50 falls collected in each of hole and beyond.
@@ -114,6 +114,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-22** — `m3_friction_h15_s0` at 1B steps is undertrained (reward 19.7 vs 26.4 for H = 1;
+  tracking error 0.44 vs 0.14 m/s; common-region falls 1–6%). H = 15 config raised to 3B steps; resume can
+  now extend a run (`stock.check_resume_cfg`); re-running an evaluation clears the old one (06 Q26).
 - **2026-11-22** — Ranges v3 on `m3_friction_h1_s0`: rare band 4.4% vs common 0.2%, beyond 34–100%, hole 0.5%
   (no excess again; a property of friction for H = 1). v3 kept; remaining pilot runs started.
 - **2026-11-22** — First friction pilot (`m3_friction_h1_s0`, ranges v2, Colab A100): walks (reward 26.3 in

@@ -11,7 +11,9 @@ Brax params: normalizer, policy, value) and `progress.jsonl`. Orbax step checkpo
 Resuming (`train(..., resume=True)`) restarts from the latest checkpoint and trains only the
 remaining steps. Brax restores the normaliser, policy and value params but not the optimiser
 state, the env states or the step count, so a resumed run is not bitwise identical to an
-uninterrupted one; each segment is recorded in `config.json["segments"]`. Each segment writes its
+uninterrupted one; each segment is recorded in `config.json["segments"]`. A run can be extended by
+resuming with a config whose only change is a larger `ppo_overrides.num_timesteps` (and `num_evals`);
+the segment records `extended_from_num_timesteps`. Each segment writes its
 checkpoints to its own `checkpoints/seg_<start step>/` (Brax names checkpoints by the segment's own
 step count, so segments would otherwise overwrite each other).
 """
@@ -75,6 +77,28 @@ def latest_checkpoint(run_dir: str | Path) -> tuple[Path, int] | None:
     return path, step
 
 
+EXTENDABLE_PPO_KEYS = ("num_timesteps", "num_evals")
+
+
+def check_resume_cfg(old: dict, new: dict) -> int | None:
+    """Checks that a run with config `old` may resume under `new`.
+
+    The only change allowed is a longer run: a larger `ppo_overrides.num_timesteps`, optionally with
+    a new `num_evals`. Returns the old num_timesteps if the run is being extended, None if the
+    configs are equal; raises otherwise.
+    """
+    if old == new:
+        return None
+    strip = lambda cfg: {**cfg, "ppo_overrides": {k: v for k, v in cfg.get("ppo_overrides", {}).items()  # noqa: E731
+                                                  if k not in EXTENDABLE_PPO_KEYS}}
+    old_n = old.get("ppo_overrides", {}).get("num_timesteps")
+    new_n = new.get("ppo_overrides", {}).get("num_timesteps")
+    if strip(old) != strip(new) or old_n is None or new_n is None or new_n <= old_n:
+        raise ValueError("config.json has a different run config; refusing to resume "
+                         "(only a larger ppo_overrides.num_timesteps / new num_evals may change)")
+    return int(old_n)
+
+
 def train(run_cfg: dict, run_dir: str | Path, resume: bool = False) -> Path:
     run_dir = Path(run_dir).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -91,8 +115,11 @@ def train(run_cfg: dict, run_dir: str | Path, resume: bool = False) -> Path:
     ckpt = latest_checkpoint(run_dir) if resume else None
     if resume and (run_dir / "config.json").exists():
         record = json.loads((run_dir / "config.json").read_text())
-        if record["run_cfg"] != run_cfg:
-            raise ValueError(f"{run_dir}: config.json has a different run config; refusing to resume")
+        extended_from = check_resume_cfg(record["run_cfg"], run_cfg)
+        if extended_from is not None:
+            segment["extended_from_num_timesteps"] = extended_from
+            record["run_cfg"], record["ppo_cfg"] = run_cfg, ppo_cfg.to_dict()
+            print(f"extending run from {extended_from:,} to {int(ppo_cfg.num_timesteps):,} steps")
         if record["versions"] != provenance.versions():
             raise ValueError(f"{run_dir}: trained with {record['versions']}; resume with the same versions")
     else:

@@ -102,3 +102,17 @@ def test_latest_checkpoint(tmp_path):
         (tmp_path / d).mkdir(parents=True)
     path, step = stock.latest_checkpoint(tmp_path)
     assert step == 250 and path.name == "000000100" and path.parent.name == "seg_000000000150"
+
+
+def test_check_resume_cfg():
+    base = {"seed": 0, "obs": {"history_len": 15}, "ppo_overrides": {"discounting": 0.97, "num_timesteps": 100, "num_evals": 3}}
+    assert stock.check_resume_cfg(base, base) is None
+    longer = {**base, "ppo_overrides": {**base["ppo_overrides"], "num_timesteps": 300, "num_evals": 7}}
+    assert stock.check_resume_cfg(base, longer) == 100
+    for bad in (
+        {**base, "ppo_overrides": {**base["ppo_overrides"], "num_timesteps": 50}},  # shorter
+        {**longer, "seed": 1},
+        {**longer, "ppo_overrides": {**longer["ppo_overrides"], "discounting": 0.99}},
+    ):
+        with pytest.raises(ValueError):
+            stock.check_resume_cfg(base, bad)

@@ -96,6 +96,13 @@ def evaluate(
         raise ValueError("commands must be 'random' or 'fixed'")
     out_dir = Path(out_dir)
     (out_dir / "states").mkdir(parents=True, exist_ok=True)
+    # out_dir holds one evaluation: clear an earlier one so no stale State file survives.
+    stale = [*(out_dir / "states").glob("b*_d*ms.pkl"),
+             *(out_dir / f for f in ("episodes.parquet", "falls.parquet", "summary.json") if (out_dir / f).exists())]
+    if stale:
+        print(f"replacing the earlier evaluation in {out_dir} ({len(stale)} files)")
+        for f in stale:
+            f.unlink()
     penv = property_env(record["run_cfg"], env)
     policy = mlp_history.make_inference_fn(networks)(params, deterministic=True)
     dt = env.dt

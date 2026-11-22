@@ -48,7 +48,7 @@ widening the randomization range.
 - **M2 in progress:** MLP-H policy with activations + interventions (`drdiag.policies`), bit-identical
   to Brax's network; determinism checks pass on CPU and a Colab A100. Remaining: CHTC container + GPU run.
 - **M3 friction (branch `amogh/m3-friction`):** resumable training, pilot configs, evaluation sweep +
-  fall collection, CHTC train/eval jobs — code done and tested on CPU; pilot training not yet run.
+  fall collection, CHTC train/eval jobs — code done and tested on CPU; pilots running on Colab (h1 s0 walks; h15 s0 undertrained at 1B, extended to 3B — `docs/06` Q26).
 
 ## 3. Locked decisions
 
