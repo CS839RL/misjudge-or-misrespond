@@ -15,6 +15,10 @@ Writes to <run_dir>/probe/ (or --out_dir):
     probes.npz          the real probes in raw activation units (for patching)
     probe_preds.parquet per-row predictions of the real probes
 Use --reuse to probe a saved activations.npz without re-running the simulation.
+
+Nonlinear side experiment (a small MLP probe per layer, same splits and controls; ~10-20 min on CPU):
+    python scripts/probe_run.py --run_dir runs/payload_h1_s0 --reuse --probe mlp
+writes probe_summary_mlp.csv and probe_preds_mlp.parquet instead.
 """
 
 import argparse
@@ -43,6 +47,8 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--reuse", action="store_true", help="probe an existing activations.npz")
     p.add_argument("--no_save_acts", action="store_true")
+    p.add_argument("--probe", choices=["linear", "mlp"], default="linear")
+    p.add_argument("--controls", default="shuffled,random_init", help="comma-separated; '' for none")
     args = p.parse_args()
 
     out = Path(args.out_dir or Path(args.run_dir) / "probe")
@@ -69,25 +75,32 @@ def main() -> None:
     print(f"{len(ds.meta)} rows from {ds.meta.episode.nunique()} episodes ({time.monotonic() - t0:.0f} s)")
 
     ctrl = record.control_activations(networks, params, ds.obs, seed=args.seed + 1)
-    table, fitted, preds = probes.probe_layers(ds.acts, ds.meta, control_acts=ctrl, layers=layers, seed=args.seed)
+    controls = tuple(c for c in args.controls.split(",") if c)
+    t1 = time.monotonic()
+    table, fitted, preds = probes.probe_layers(
+        ds.acts, ds.meta, control_acts=ctrl, layers=layers, seed=args.seed, kind=args.probe, controls=controls
+    )
+    print(f"{args.probe} probes fitted ({time.monotonic() - t1:.0f} s)")
+    suffix = "" if args.probe == "linear" else f"_{args.probe}"
     table.insert(0, "run_name", run_cfg.get("run_name"))
     table["property"] = ds.info["property"]
     table["device"] = str(jax.devices()[0])
-    table.to_csv(out / "probe_summary.csv", index=False)
-    probes.save_probes(out / "probes.npz", fitted)
-    preds.to_parquet(out / "probe_preds.parquet")
+    table.to_csv(out / f"probe_summary{suffix}.csv", index=False)
+    if fitted:
+        probes.save_probes(out / "probes.npz", fitted)
+    preds.to_parquet(out / f"probe_preds{suffix}.parquet")
     (out / "probe_info.json").write_text(json.dumps(ds.info, indent=2))
 
     unit = ds.info.get("unit") or ""
     r2 = table[table.region == "all_in_range"].pivot(index="layer", columns="control", values="r2")
     r2 = r2.reindex([l for l in ds.layers if l in r2.index])
-    print("\nR² on held-out episodes (in-range values):")
+    print(f"\n{args.probe} probe R² on held-out episodes (in-range values):")
     print(r2.round(3).to_string())
     mae = table[table.control == "none"].pivot(index="layer", columns="region", values="mae")
     mae = mae.reindex(r2.index)[[c for c in ("common", "rare", "hole", "beyond") if c in mae.columns]]
     print(f"\nReal probe, mean absolute error per region ({unit}):")
     print(mae.round(3).to_string())
-    print(f"\nwrote {out}/probe_summary.csv, probes.npz, probe_preds.parquet")
+    print(f"\nwrote {out}/probe_summary{suffix}.csv, probe_preds{suffix}.parquet" + (", probes.npz" if fitted else ""))
 
 
 if __name__ == "__main__":

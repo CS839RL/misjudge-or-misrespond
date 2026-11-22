@@ -12,16 +12,25 @@ Controls (docs/03 §4):
   random_init  activations of a randomly initialized network of the same architecture on the same
                observations (drdiag.analysis.record.control_activations)
 
+Nonlinear variant (`kind="mlp"`, a side experiment): a one-hidden-layer MLP regressor in place of
+ridge, same episode splits and controls. Linear R² that falls with depth can mean the information
+was discarded or only that it is no longer linearly readable; the MLP probe separates the two. A
+flexible probe can also read more out of random features, so compare it with its own random-init
+control, not with the linear numbers.
+
 `fit_probe` also returns the probe in raw activation units (w, b with value = h @ w + b), which is
 what the patching interventions need (drdiag.policies.interventions; docs/03 §6 step 3).
 """
 
 import dataclasses
+import warnings
 from typing import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import GroupKFold
+from sklearn.neural_network import MLPRegressor
 
 DEFAULT_ALPHAS = tuple(np.logspace(-2, 4, 7))  # in standardized units
 
@@ -106,6 +115,46 @@ def fit_probe(
     return ProbeFit(oof=oof, probe=Probe(w=w, b=b, alpha=a), alphas=np.asarray(chosen))
 
 
+@dataclasses.dataclass(frozen=True)
+class MLPProbeConfig:
+    hidden: tuple[int, ...] = (256,)
+    l2: float = 1e-3
+    epochs: int = 60
+    batch_size: int = 512
+    lr: float = 1e-3
+    seed: int = 0
+
+
+def fit_mlp_probe(
+    x: np.ndarray, y: np.ndarray, groups: np.ndarray, x_extra: np.ndarray | None = None,
+    cfg: MLPProbeConfig = MLPProbeConfig(), n_splits: int = 5,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Out-of-fold MLP predictions for (x, y) with episode-grouped CV, and the fold models' mean
+    prediction for `x_extra` (rows never fitted on, e.g. beyond range). Fixed epoch budget, no early
+    stopping (a row-level validation split would leak episodes)."""
+    x = np.asarray(x, dtype=np.float32)
+    y = np.asarray(y, dtype=np.float64)
+    if len(np.unique(groups)) < n_splits:
+        raise ValueError(f"need at least {n_splits} episodes for {n_splits}-fold CV")
+    oof = np.empty_like(y)
+    extra = [] if x_extra is not None else None
+    for fold, (tr, te) in enumerate(GroupKFold(n_splits=n_splits).split(x, y, groups)):
+        mean, scale = _standardize(x[tr])
+        y_mean, y_scale = y[tr].mean(), y[tr].std() or 1.0
+        model = MLPRegressor(
+            hidden_layer_sizes=cfg.hidden, alpha=cfg.l2, batch_size=cfg.batch_size,
+            learning_rate_init=cfg.lr, max_iter=cfg.epochs, early_stopping=False,
+            tol=0.0, n_iter_no_change=cfg.epochs + 1, random_state=cfg.seed + fold,
+        )
+        with warnings.catch_warnings():  # a fixed epoch budget always "fails to converge"
+            warnings.simplefilter("ignore", ConvergenceWarning)
+            model.fit((x[tr] - mean) / scale, (y[tr] - y_mean) / y_scale)
+        oof[te] = model.predict((x[te] - mean) / scale) * y_scale + y_mean
+        if x_extra is not None:
+            extra.append(model.predict((np.asarray(x_extra, np.float32) - mean) / scale) * y_scale + y_mean)
+    return oof, (np.mean(extra, axis=0) if extra is not None else None)
+
+
 def r2(y: np.ndarray, pred: np.ndarray) -> float:
     ss_res = np.sum((y - pred) ** 2)
     ss_tot = np.sum((y - y.mean()) ** 2)
@@ -154,9 +203,14 @@ def probe_layers(
     alphas: Sequence[float] = DEFAULT_ALPHAS,
     n_splits: int = 5,
     seed: int = 0,
+    kind: str = "linear",
+    controls: Sequence[str] = ("shuffled", "random_init"),
+    mlp_cfg: MLPProbeConfig = MLPProbeConfig(),
 ) -> tuple[pd.DataFrame, dict[str, Probe], pd.DataFrame]:
     """Probe every layer, with the shuffled-label control and (if given) the random-init control.
 
+    kind: "linear" (ridge; probes returned) or "mlp" (nonlinear side experiment; no probes returned).
+    controls: which of "shuffled", "random_init" to run ("random_init" needs control_acts).
     Returns (summary table, real probes by layer, per-row predictions of the real probes).
     Summary rows: one per (layer, control, region) with r2, mae, bias, rows, episodes, alpha.
     Regions "common"/"rare"/"hole" and "all_in_range" use out-of-fold predictions (held-out episodes);
@@ -169,8 +223,12 @@ def probe_layers(
     beyond = ~in_range
     y_shuf = shuffle_labels_by_episode(meta, seed)
 
-    runs = [("none", acts, y_true), ("shuffled", acts, y_shuf)]
-    if control_acts is not None:
+    if kind not in ("linear", "mlp"):
+        raise ValueError(f"kind must be 'linear' or 'mlp', got {kind!r}")
+    runs = [("none", acts, y_true)]
+    if "shuffled" in controls:
+        runs.append(("shuffled", acts, y_shuf))
+    if "random_init" in controls and control_acts is not None:
         runs.append(("random_init", control_acts, y_true))
 
     summary, probes = [], {}
@@ -178,14 +236,28 @@ def probe_layers(
     for layer in layers:
         for control, source, y in runs:
             x = source[layer]
-            fit = fit_probe(x[in_range], y[in_range], groups[in_range], alphas, n_splits)
             pred = np.full(len(y), np.nan)
-            pred[in_range] = fit.oof
-            if beyond.any():
-                pred[beyond] = fit.probe.predict(x[beyond])
-            summary += _summaries(layer, control, meta, y, pred, in_range, fit.probe.alpha)
+            if kind == "linear":
+                fit = fit_probe(x[in_range], y[in_range], groups[in_range], alphas, n_splits)
+                pred[in_range] = fit.oof
+                if beyond.any():
+                    pred[beyond] = fit.probe.predict(x[beyond])
+                alpha = fit.probe.alpha
+            else:
+                oof, extra = fit_mlp_probe(
+                    x[in_range], y[in_range], groups[in_range], x[beyond] if beyond.any() else None, mlp_cfg, n_splits
+                )
+                pred[in_range] = oof
+                if extra is not None:
+                    pred[beyond] = extra
+                alpha = mlp_cfg.l2
+            rows = _summaries(layer, control, meta, y, pred, in_range, alpha)
+            for r in rows:
+                r["probe"] = kind
+            summary += rows
             if control == "none":
-                probes[layer] = fit.probe
+                if kind == "linear":
+                    probes[layer] = fit.probe
                 preds[f"pred/{layer}"] = pred
     return pd.DataFrame(summary), probes, preds
 

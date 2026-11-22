@@ -164,3 +164,29 @@ def test_record_activations_untrained_policy(tmp_path):
     np.testing.assert_array_equal(back.acts["h0"], ds.acts["h0"])
     pd.testing.assert_frame_equal(back.meta, ds.meta)
     assert back.info == ds.info
+
+
+def test_mlp_probe_reads_a_nonlinear_code_that_linear_misses():
+    meta, rng = _episodes(n_ep=80, rows=30)
+    v = meta["value"].to_numpy()
+    angle = 2 * np.pi * v / 10.0  # value stored on a circle: not linearly readable
+    x = np.column_stack([np.cos(angle), np.sin(angle)]) + rng.normal(0, 0.02, (len(v), 2))
+    x = np.column_stack([x, rng.normal(size=(len(v), 6))])
+    groups = meta["episode"].to_numpy()
+    lin = probes.r2(v, probes.fit_probe(x, v, groups).oof)
+    oof, _ = probes.fit_mlp_probe(x, v, groups, cfg=probes.MLPProbeConfig(hidden=(64,), epochs=300, batch_size=128))
+    mlp = probes.r2(v, oof)
+    assert mlp > 0.85 and mlp > lin + 0.2, (lin, mlp)
+
+
+def test_probe_layers_mlp_kind():
+    meta, rng = _episodes(n_ep=40, rows=20)
+    v = meta["value"].to_numpy()
+    acts = {"h0": np.column_stack([v + rng.normal(0, 0.3, len(v)), rng.normal(size=(len(v), 4))])}
+    cfg = probes.MLPProbeConfig(hidden=(32,), epochs=100, batch_size=128)
+    table, fitted, preds = probes.probe_layers(acts, meta, kind="mlp", controls=("shuffled",), mlp_cfg=cfg)
+    assert fitted == {} and set(table.control) == {"none", "shuffled"} and (table.probe == "mlp").all()
+    real = table[(table.control == "none") & (table.region == "all_in_range")].r2.item()
+    shuf = table[(table.control == "shuffled") & (table.region == "all_in_range")].r2.item()
+    assert real > 0.9 and shuf < 0.3
+    assert preds["pred/h0"].notna().all()
