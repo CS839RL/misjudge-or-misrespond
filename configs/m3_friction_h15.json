@@ -1,15 +1,15 @@
 {
   "run_name": "m3_friction_h15",
   "milestone": "M3",
-  "purpose": "Friction pilot, MLP-H with H = 15. 3B steps: H = 15 stalls PPO on a standing plateau (reward 17-20) for the first ~1B steps (docs/06 Q23). Ranges v3 (06 Q3): rare band where falls rise fastest, wide hole.",
+  "purpose": "Friction pilot, MLP-H with H = 15. 2B steps: H = 15 stalls PPO on a standing plateau (reward 17-20) for ~1.1B steps; s0 then reached 26-27 by 1.33B (docs/06 Q23, Q26). Ranges v3 (06 Q3): rare band where falls rise fastest, wide hole.",
   "env_name": "Go1JoystickFlatTerrain",
   "env_overrides": {
     "impl": "jax"
   },
   "ppo_overrides": {
     "discounting": 0.97,
-    "num_timesteps": 3000000000,
-    "num_evals": 61
+    "num_timesteps": 2000000000,
+    "num_evals": 41
   },
   "obs": {
     "strip_linvel": true,

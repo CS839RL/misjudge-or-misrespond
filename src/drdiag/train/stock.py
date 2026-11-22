@@ -11,9 +11,10 @@ Brax params: normalizer, policy, value) and `progress.jsonl`. Orbax step checkpo
 Resuming (`train(..., resume=True)`) restarts from the latest checkpoint and trains only the
 remaining steps. Brax restores the normaliser, policy and value params but not the optimiser
 state, the env states or the step count, so a resumed run is not bitwise identical to an
-uninterrupted one; each segment is recorded in `config.json["segments"]`. A run can be extended by
-resuming with a config whose only change is a larger `ppo_overrides.num_timesteps` (and `num_evals`);
-the segment records `extended_from_num_timesteps`. Each segment writes its
+uninterrupted one; each segment is recorded in `config.json["segments"]`. The training budget can be
+changed by resuming with a config whose only change is `ppo_overrides.num_timesteps` (and
+`num_evals`); the segment records `num_timesteps_changed_from`. If the newest checkpoint already
+reaches the budget, it is exported as params.pkl and its step recorded as `final_step`. Each segment writes its
 checkpoints to its own `checkpoints/seg_<start step>/` (Brax names checkpoints by the segment's own
 step count, so segments would otherwise overwrite each other).
 """
@@ -84,9 +85,10 @@ DESCRIPTIVE_KEYS = ("purpose",)  # free text; may be edited between segments
 def check_resume_cfg(old: dict, new: dict) -> int | None:
     """Checks that a run with config `old` may resume under `new`.
 
-    The only change allowed is a longer run: a larger `ppo_overrides.num_timesteps`, optionally with
-    a new `num_evals`. Free-text fields (`DESCRIPTIVE_KEYS`) are ignored. Returns the old
-    num_timesteps if the run is being extended, None if nothing that matters changed; raises otherwise.
+    The only change allowed is the training budget: `ppo_overrides.num_timesteps` (longer, or shorter
+    when the run already passed the new budget: then the newest checkpoint is exported) and
+    `num_evals`. Free-text fields (`DESCRIPTIVE_KEYS`) are ignored. Returns the old num_timesteps if
+    the budget changed, None if nothing that matters changed; raises otherwise.
     """
     def strip(cfg):
         cfg = {k: v for k, v in cfg.items() if k not in DESCRIPTIVE_KEYS}
@@ -97,13 +99,13 @@ def check_resume_cfg(old: dict, new: dict) -> int | None:
     if a != b:
         changed = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
         raise ValueError(f"config.json has a different run config (changed: {changed}); refusing to resume. "
-                         "Only a larger ppo_overrides.num_timesteps / new num_evals may change")
+                         "Only ppo_overrides.num_timesteps / num_evals may change")
     old_n = old.get("ppo_overrides", {}).get("num_timesteps")
     new_n = new.get("ppo_overrides", {}).get("num_timesteps")
     if old_n == new_n:
         return None
-    if old_n is None or new_n is None or new_n < old_n:
-        raise ValueError(f"num_timesteps {old_n} -> {new_n}: a resumed run can only get longer")
+    if old_n is None or new_n is None:
+        raise ValueError(f"num_timesteps {old_n} -> {new_n}: set it explicitly in ppo_overrides to change it")
     return int(old_n)
 
 
@@ -126,8 +128,8 @@ def train(run_cfg: dict, run_dir: str | Path, resume: bool = False) -> Path:
         extended_from = check_resume_cfg(record["run_cfg"], run_cfg)
         record["run_cfg"], record["ppo_cfg"] = run_cfg, ppo_cfg.to_dict()  # equal up to the allowed changes
         if extended_from is not None:
-            segment["extended_from_num_timesteps"] = extended_from
-            print(f"extending run from {extended_from:,} to {int(ppo_cfg.num_timesteps):,} steps")
+            segment["num_timesteps_changed_from"] = extended_from
+            print(f"training budget changed from {extended_from:,} to {int(ppo_cfg.num_timesteps):,} steps")
         if record["versions"] != provenance.versions():
             raise ValueError(f"{run_dir}: trained with {record['versions']}; resume with the same versions")
     else:
@@ -169,6 +171,8 @@ def train(run_cfg: dict, run_dir: str | Path, resume: bool = False) -> Path:
         remaining = int(params["num_timesteps"]) - offset
         if remaining <= 0:
             print(f"checkpoint at step {offset:,} already reaches num_timesteps; exporting it")
+            record["final_step"] = offset
+            (run_dir / "config.json").write_text(json.dumps(record, indent=2, default=str))
             brax_model.save_params(str(run_dir / "params.pkl"), checkpoint.load(ckpt[0]))
             return run_dir
         # Keep roughly the same eval/checkpoint spacing for the rest of the run.

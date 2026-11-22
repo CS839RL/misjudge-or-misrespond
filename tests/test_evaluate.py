@@ -111,8 +111,8 @@ def test_check_resume_cfg():
     assert stock.check_resume_cfg(base, longer) == 100
     assert stock.check_resume_cfg(base, {**longer, "purpose": "edited note"}) == 100
     assert stock.check_resume_cfg(base, {**base, "purpose": "edited note"}) is None
+    assert stock.check_resume_cfg(longer, base) == 300  # shorter: trains to it, or exports a checkpoint past it
     for bad in (
-        {**base, "ppo_overrides": {**base["ppo_overrides"], "num_timesteps": 50}},  # shorter
         {**longer, "seed": 1},
         {**longer, "ppo_overrides": {**longer["ppo_overrides"], "discounting": 0.99}},
     ):
