@@ -109,6 +109,8 @@ def test_check_resume_cfg():
     assert stock.check_resume_cfg(base, base) is None
     longer = {**base, "ppo_overrides": {**base["ppo_overrides"], "num_timesteps": 300, "num_evals": 7}}
     assert stock.check_resume_cfg(base, longer) == 100
+    assert stock.check_resume_cfg(base, {**longer, "purpose": "edited note"}) == 100
+    assert stock.check_resume_cfg(base, {**base, "purpose": "edited note"}) is None
     for bad in (
         {**base, "ppo_overrides": {**base["ppo_overrides"], "num_timesteps": 50}},  # shorter
         {**longer, "seed": 1},

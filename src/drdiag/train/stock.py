@@ -78,24 +78,32 @@ def latest_checkpoint(run_dir: str | Path) -> tuple[Path, int] | None:
 
 
 EXTENDABLE_PPO_KEYS = ("num_timesteps", "num_evals")
+DESCRIPTIVE_KEYS = ("purpose",)  # free text; may be edited between segments
 
 
 def check_resume_cfg(old: dict, new: dict) -> int | None:
     """Checks that a run with config `old` may resume under `new`.
 
     The only change allowed is a longer run: a larger `ppo_overrides.num_timesteps`, optionally with
-    a new `num_evals`. Returns the old num_timesteps if the run is being extended, None if the
-    configs are equal; raises otherwise.
+    a new `num_evals`. Free-text fields (`DESCRIPTIVE_KEYS`) are ignored. Returns the old
+    num_timesteps if the run is being extended, None if nothing that matters changed; raises otherwise.
     """
-    if old == new:
-        return None
-    strip = lambda cfg: {**cfg, "ppo_overrides": {k: v for k, v in cfg.get("ppo_overrides", {}).items()  # noqa: E731
-                                                  if k not in EXTENDABLE_PPO_KEYS}}
+    def strip(cfg):
+        cfg = {k: v for k, v in cfg.items() if k not in DESCRIPTIVE_KEYS}
+        return {**cfg, "ppo_overrides": {k: v for k, v in cfg.get("ppo_overrides", {}).items()
+                                         if k not in EXTENDABLE_PPO_KEYS}}
+
+    a, b = strip(old), strip(new)
+    if a != b:
+        changed = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+        raise ValueError(f"config.json has a different run config (changed: {changed}); refusing to resume. "
+                         "Only a larger ppo_overrides.num_timesteps / new num_evals may change")
     old_n = old.get("ppo_overrides", {}).get("num_timesteps")
     new_n = new.get("ppo_overrides", {}).get("num_timesteps")
-    if strip(old) != strip(new) or old_n is None or new_n is None or new_n <= old_n:
-        raise ValueError("config.json has a different run config; refusing to resume "
-                         "(only a larger ppo_overrides.num_timesteps / new num_evals may change)")
+    if old_n == new_n:
+        return None
+    if old_n is None or new_n is None or new_n < old_n:
+        raise ValueError(f"num_timesteps {old_n} -> {new_n}: a resumed run can only get longer")
     return int(old_n)
 
 
@@ -116,9 +124,9 @@ def train(run_cfg: dict, run_dir: str | Path, resume: bool = False) -> Path:
     if resume and (run_dir / "config.json").exists():
         record = json.loads((run_dir / "config.json").read_text())
         extended_from = check_resume_cfg(record["run_cfg"], run_cfg)
+        record["run_cfg"], record["ppo_cfg"] = run_cfg, ppo_cfg.to_dict()  # equal up to the allowed changes
         if extended_from is not None:
             segment["extended_from_num_timesteps"] = extended_from
-            record["run_cfg"], record["ppo_cfg"] = run_cfg, ppo_cfg.to_dict()
             print(f"extending run from {extended_from:,} to {int(ppo_cfg.num_timesteps):,} steps")
         if record["versions"] != provenance.versions():
             raise ValueError(f"{run_dir}: trained with {record['versions']}; resume with the same versions")
