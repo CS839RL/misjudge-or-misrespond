@@ -111,6 +111,18 @@ INVALID rate is 0.
 - [ ] Calibration with a walking policy (stock M0 policy, GPU): falls, height percentiles, fall-rule false positives vs Δm → choose ranges (`06` Q22)
 - [ ] Payload pilot policies: MLP-H, H = 15 and H = 1, 2–3 seeds
 
+## Motor strength (k) — own pipeline, same design as friction and payload (Shivam; branch `shivam/motor-strength`)
+
+- [x] Implementation decided (06 Q6): servo gain and torque limit × k, damping nominal, one k for all motors — 2026-11-22
+- [x] Per-episode motor-strength DR: `property_dr.MotorStrength`, k in `state.info["motor_k"]`; tests: delivered torque = k × nominal below the limit and k × the limit at saturation, damping untouched, resampled exactly at episode ends, deterministic, save/restore through the full env chain bitwise (`tests/test_motor_dr.py`, Mac CPU) — 2026-11-22
+- [x] `evaluate.property_env` accepts any `property_dr` type (payload, motor), not only friction — 2026-11-22
+- [x] Configs `configs/motor_h1.json` (200M) and `configs/motor_h15.json` (2B, 06 Q26), placeholder ranges; tiny CPU run trains, evaluates (falls saved, 0 INVALID), probes and patches — 2026-11-22
+- [x] Calibration script `scripts/motor_env_checks.py` (saturation against each motor's own k-scaled limit); zero-action standing run on CPU: collapses at k ≤ 0.5, 31% at 0.6, 0% at 1.0 (`06` Q6) — 2026-11-22
+- [ ] Calibration with a walking policy (stock M0 policy, GPU, random commands): falls, height percentiles, fall-rule false positives, saturation vs k → choose ranges
+- [ ] Motor pilot policies: MLP-H, H = 1 (200M) and H = 15 (2B), 2–3 seeds
+- [ ] Evaluation sweep + fall collection; ≥ 50 falls in rare and beyond, INVALID 0
+- [ ] Probes and set-reading patches (`probe_run.py`, `patch_run.py`)
+
 ## After the pilot
 
 - [ ] **M5** GRU (decide training stack, 06 Q2) and RMA; RMA ẑ→z ground truth vs Variant A agreement ≥ τ_agree

@@ -112,6 +112,11 @@ uv run python scripts/m0_train_stock.py --config configs/payload_h15.json --run_
 uv run python scripts/payload_env_checks.py --run_dir runs/m0_stock_go1
 uv run python scripts/payload_env_checks.py --stand --out results/payload_stand_checks.json  # no policy
 
+# Motor strength k (servo gain and torque limit x k): calibration, then train like friction/payload
+uv run python scripts/motor_env_checks.py --run_dir runs/m0_stock_go1 --commands random   # -> <run_dir>/motor_env_checks.json
+uv run python scripts/motor_env_checks.py --stand --out results/motor_stand_checks.json   # no policy
+uv run python scripts/train.py --config configs/motor_h1.json --seed 0 --run_dir runs/motor_h1_s0
+
 # Probes (H1): activations on a grid over the run's property, ridge probe per layer with controls
 uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/probe/
 uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0 --reuse --probe mlp   # nonlinear side experiment
