@@ -1,0 +1,69 @@
+{
+  "run_name": "m3_friction_h1_2b",
+  "milestone": "M3",
+  "purpose": "Control for the H = 15 vs H = 1 gap (06 Q3): H = 1 trained for the H = 15 budget (2B). If its rare-band / beyond falls rise toward H = 15's, the gap comes from longer training, not from history.",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97,
+    "num_timesteps": 2000000000,
+    "num_evals": 41
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 1
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": {
+    "type": "friction_regions",
+    "train_range": [
+      0.14,
+      0.8
+    ],
+    "hole": [
+      0.22,
+      0.4
+    ],
+    "rare_band": [
+      0.14,
+      0.18
+    ],
+    "rho_rare": 0.05
+  },
+  "eval": {
+    "values": [
+      0.05,
+      0.08,
+      0.1,
+      0.12,
+      0.14,
+      0.16,
+      0.18,
+      0.2,
+      0.24,
+      0.28,
+      0.32,
+      0.36,
+      0.39,
+      0.45,
+      0.6,
+      0.8,
+      1.0
+    ],
+    "episodes_per_value": 128,
+    "seconds": 20.0,
+    "commands": "random",
+    "deltas_s": [
+      0.25,
+      0.5,
+      1.0
+    ]
+  },
+  "seed": 0
+}

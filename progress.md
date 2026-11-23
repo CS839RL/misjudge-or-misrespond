@@ -76,16 +76,20 @@ Friction pilot (Amogh; branch `amogh/m3-friction`). Payload has its own track (H
 - [x] Training resumable from checkpoint (CHTC 12 h / 24 h limits) — `scripts/train.py --resume`, per-segment checkpoint dirs, segments recorded in `config.json`; resume from an earlier checkpoint tested on CPU (not bitwise equal to an uninterrupted run: Brax restores params only) — 2026-11-22
 - [x] Pilot configs `configs/m3_friction_h15.json` (2B steps after s0, 06 Q23, Q26) and `configs/m3_friction_h1.json` (200M); first-guess ranges train [0.2, 0.8], rare [0.2, 0.25], hole [0.32, 0.4] (03 §1, 06 Q3) — 2026-11-22
 - [x] CHTC job files `scripts/chtc/train.sub` (seeds 0–2, auto-resume) and `eval.sub`; Colab route `notebooks/02_m3_friction.ipynb` — 2026-11-22 (not yet run)
-- [~] MLP-H, H = 15, friction, 2–3 seeds — s0 at 1B (45 min, A100) still on the standing plateau: reward 19.7, tracking error 0.44 m/s, falls 1–6% in common; resumed, walking from ~1.2B; final 2.06B, reward ≈ 27; rare 11.2%, hole 0.6%, beyond 75%, common 0.8%, 0 INVALID (06 Q3, Q26); budget 2B for all seeds — 2026-11-22
-- [~] MLP-H, H = 1 (control), 2–3 seeds — s0 done (ranges v3, Colab A100, 213M steps in 14 min, reward 26.4, `MyDrive/drdiag_runs/m3_friction_h1_s0`) — 2026-11-22
-- [~] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3) — v3 kept after `m3_friction_h1_s0`: rare 4.4% vs common 0.2%, beyond 34–100%; hole 0.5% (no excess for H = 1; recheck with H = 15) — 2026-11-22
+- [x] MLP-H, H = 15, friction, 3 seeds — 2.03–2.06B steps, reward 26–28 (s0 resumed off a plateau; s1, s2 straight through; 06 Q26), Colab A100 — 2026-11-23
+- [x] MLP-H, H = 1 (control), 3 seeds — 213M steps, reward 26.3–26.4, Colab A100 — 2026-11-23
+- [ ] H = 1 at the H = 15 budget (`configs/m3_friction_h1_2b.json`, 1 seed): is H = 15's extra low-μ brittleness from history or from longer training? (06 Q3)
+- [x] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3) — v3: rare 15.6% (H = 15) / 4.5% (H = 1) vs common 1.2% / 0.5%; beyond 76% / 61%; hole 1.0% / 0.4% — no hole effect for friction (decided, reported as a result) — 2026-11-23
 - [x] Evaluation sweep over the μ grid → `episodes` parquet table — `drdiag.analysis.evaluate`, `scripts/m3_eval.py`; tested on CPU (`tests/test_evaluate.py`) — 2026-11-22
 - [x] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table, each replayed once at collection (`replay_reproduced`; INVALID must be 0) — CPU, 2026-11-22
-- [ ] Evaluation + fall collection of the pilot policies on the CHTC diagnosis GPU model
-- [~] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule still 0 false positives on walking robots — h1 s0 and h15 s0 (2.06B): 0 false positives, slip monotonic — 2026-11-22
+- [x] Evaluation + fall collection of the pilot policies on one GPU model (Colab NVIDIA A100-SXM4-40GB; replays must use the same model) — 6 runs, 7165 fall States, 0 INVALID — 2026-11-23
+- [ ] Dedicated hole sweep for a small hole fall set (~10k episodes over 0.24–0.39 per run, ~20 min each) — replaces "≥ 50 hole falls" for friction
+- [x] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule 0 false positives and slip monotonic in all 6 runs — 2026-11-23
 
 **Done when:** fall-rate vs μ curve shows elevated falls in rare/hole/beyond and low falls in common;
 ≥ 50 falls collected in each of hole and beyond.
+(Friction, 2026-11-23: rare and beyond met with 232 / 2636 falls; the hole shows no excess for either architecture — a
+result, not a tuning failure — so hole falls come from the dedicated sweep.)
 
 ## M4 — Probes, patching, first diagnosis
 
@@ -114,6 +118,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-23** — All six friction pilots done (H = 15 and H = 1, 3 seeds each, Colab A100): 0 INVALID over 7165
+  fall States. H = 15 falls 3.5× more in the rare band (15.6% vs 4.5%) and more beyond (76% vs 61%), tracks better
+  at high μ; no hole effect for either (decided: report it). Control queued: H = 1 at 2B (06 Q3).
 - **2026-11-22** — `m3_friction_h15_s0` final (2.06B, reward ≈ 27): tracks better than H = 1 on high μ but
   falls more at low μ (rare 11.2% vs 4.4%, beyond 75% vs 59%); hole 0.6%, again no excess. 1289/1289 fall
   replays reproduced on the A100 (06 Q3).
