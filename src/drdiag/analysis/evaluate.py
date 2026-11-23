@@ -33,7 +33,7 @@ import pandas as pd
 
 from drdiag import provenance
 from drdiag.analysis import replay
-from drdiag.envs import friction, go1, state_io
+from drdiag.envs import friction, go1, property_dr, state_io
 from drdiag.envs.samplers import REGIONS, RegionSampler
 from drdiag.policies import mlp_history
 
@@ -54,14 +54,17 @@ class PropertyEnv:
 def property_env(run_cfg: dict, env) -> PropertyEnv:
     """PropertyEnv for a run config's "domain_randomization" section.
 
-    Friction only for now; payload and motor strength plug in the same way (Himil's
-    `record.property_eval` on himil/probing has the payload version).
+    Friction has its own wrapper; payload and motor strength go through `drdiag.envs.property_dr`
+    (same dispatch as `record.property_eval`).
     """
     dr = run_cfg.get("domain_randomization")
-    if not isinstance(dr, dict) or dr.get("type") != "friction_regions":
-        raise ValueError(f"evaluation supports friction_regions runs so far, got domain_randomization = {dr!r}")
+    if not isinstance(dr, dict):
+        raise ValueError(f"run randomizes no single property (domain_randomization = {dr!r})")
     sampler = RegionSampler.from_config(dr)
-    return PropertyEnv("friction", friction.MU_KEY, sampler, friction.FrictionVmapWrapper(env, sampler))
+    if dr.get("type") == "friction_regions":
+        return PropertyEnv("friction", friction.MU_KEY, sampler, friction.FrictionVmapWrapper(env, sampler))
+    spec = property_dr.spec_for(dr, env.mj_model)
+    return PropertyEnv(spec.name, spec.key, sampler, property_dr.PropertyVmapWrapper(env, sampler, spec))
 
 
 def run_id(record: dict) -> str:
