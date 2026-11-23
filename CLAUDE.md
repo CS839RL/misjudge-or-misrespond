@@ -1,7 +1,8 @@
 # CLAUDE.md — Misjudge or Misrespond?
 
 Course project for **Advanced Topics in Reinforcement Learning, Fall 2026 (UW–Madison)**.
-Team: Himil Vasava, Amogh Dixit, Shivam Mittal.
+Team: Himil Vasava, Amogh Dixit, Shivam Mittal. Property owners: Amogh — friction, Himil — payload,
+Shivam — motor strength. Repo: github.com/CS839RL/misjudge-or-misrespond; work on `<name>/<topic>` branches.
 
 This file is the entry point for Claude Code. It holds the decisions and rules that must
 not drift. Details live in `docs/` — read the relevant doc before working on that part.
@@ -45,7 +46,9 @@ widening the randomization range.
   + history, calibrated height/tilt fall rule, state save/restore; slip rises monotonically as μ
   drops. Friction-range data for Q3 in `docs/06`.
 - **M2 in progress:** MLP-H policy with activations + interventions (`drdiag.policies`), bit-identical
-  to Brax's network; determinism checks pass on CPU and a Colab A100. Next: CHTC container + GPU run.
+  to Brax's network; determinism checks pass on CPU and a Colab A100. Remaining: CHTC container + GPU run.
+- **M3 friction (branch `amogh/m3-friction`):** resumable training, pilot configs, evaluation sweep +
+  fall collection, CHTC train/eval jobs — code done and tested on CPU; pilots running on Colab (h1 s0 walks; h15 needs ~1.1B to start walking; budget 2B — `docs/06` Q26).
 
 ## 3. Locked decisions
 
@@ -168,6 +171,9 @@ for the quick subset.
 - **Intervention no-op test:** patching with the activation's own value must reproduce the
   unpatched rollout exactly (`drdiag.analysis.determinism`, every layer). Interventions on an unknown
   layer name raise instead of silently patching nothing.
+- **Same compiled program for replay (verified):** two differently compiled rollouts of the same
+  dynamics diverge after a few dozen steps. Collect and replay falls with one compiled step
+  (`drdiag.analysis.replay.Stepper`) and the same batch shape; patched replays need the same care (06 Q25).
 - **Replay action keys:** the action key at global step t is `fold_in(act_key, t)`; a replay from a
   State saved at step k must pass `t0=k` (`drdiag.analysis.replay`), or sampled actions differ.
 - **Observation leakage (verified):** the stock actor obs `state` (48-d) starts with the

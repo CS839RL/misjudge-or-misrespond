@@ -48,6 +48,41 @@ def make_rollout(env, policy: Callable, num_steps: int, record_layers: Sequence[
     return rollout
 
 
+class Stepper:
+    """The one compiled control step that fall collection and fall replay share.
+
+    Bitwise replay is only promised when the *same compiled program* runs: two jitted rollouts of
+    the same dynamics that differ elsewhere (e.g. one also computes a tracking error inside the
+    loop) were seen to diverge after a few dozen steps on CPU (docs/04 §Determinism). So every pass
+    over a batch — measuring, saving States, replaying — calls this one jitted step, one control
+    step per call, and the per-step outputs are fixed: `done`, the body-frame linear velocity and
+    the command (enough for fall and tracking metrics).
+
+    Deterministic (mean) action only. A batch must be replayed with the batch shape it was recorded
+    with.
+    """
+
+    def __init__(self, venv, base_env, policy: Callable):
+        key0 = jax.random.PRNGKey(0)  # unused by the deterministic policy
+        linvel = jax.vmap(base_env.get_local_linvel)
+
+        def step(s):
+            action, _ = policy(s.obs, key0)
+            s = venv.step(s, action)
+            return s, {"done": s.done.astype(bool), "linvel": linvel(s.data), "command": s.info["command"]}
+
+        self.step = jax.jit(step)
+
+    def run(self, state, num_steps: int):
+        """num_steps control steps -> (final State, {name: (T, N, ...) numpy})."""
+        outs = []
+        for _ in range(num_steps):
+            state, out = self.step(state)
+            outs.append(out)
+        stacked = jax.tree_util.tree_map(lambda *xs: np.asarray(jp.stack(xs)), *outs) if outs else {}
+        return state, stacked
+
+
 def first_done(done) -> np.ndarray:
     """(T, N) done flags -> (N,) index of the first done step, or -1 if the env never fell."""
     done = np.asarray(done).astype(bool)
