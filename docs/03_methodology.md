@@ -68,6 +68,15 @@ Implementation notes:
   Kd**; the env's `Kd = 0.5` is passive **joint damping** (`dof_damping`). Torque limits
   (`forcerange`) are ±23.7 N·m (abduction, hip) and ±35.55 N·m (knee). So "scale kp and kd" would
   scale passive damping too, which is not motor strength. Implementation is `06` Q6.
+  **Implemented (2026-11-22)** (`drdiag.envs.property_dr`, spec `MotorStrength`): one k for all 12
+  motors; `gainprm[0]`, `biasprm[1:3]` and `forcerange` × k, so below the limit the delivered torque is
+  k × nominal and the limit itself is k × nominal; `dof_damping` (the env's Kd) stays nominal. k = 1 is
+  the nominal model. Same per-episode mechanics as payload: k in `state.info["motor_k"]` (key in
+  `"motor_rng"`). Config: `"domain_randomization": {"type": "motor_regions", …}`
+  (`configs/motor_h1.json`, `configs/motor_h15.json`). **Verified (CPU):** MJX's `actuator_force` is
+  exactly k × nominal below the limit and k × the limit at saturation, for k = 0.3 / 0.6 / 1.2
+  (`tests/test_motor_dr.py`). Ranges in the configs are placeholders (train [0.4, 1.1], hole
+  [0.6, 0.7], rare [0.4, 0.45], beyond = weaker) until the walking-policy calibration (`06` Q6).
 
 ## 2. Policies
 
