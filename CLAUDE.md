@@ -47,6 +47,8 @@ widening the randomization range.
   drops. Friction-range data for Q3 in `docs/06`.
 - **M2 in progress:** MLP-H policy with activations + interventions (`drdiag.policies`), bit-identical
   to Brax's network; determinism checks pass on CPU and a Colab A100. Remaining: CHTC container + GPU run.
+- **M4 friction (branch `amogh/m4-friction`):** per-fall diagnosis (Variant A, random control, clamp) built
+  on Himil's probes/patching; teacher, Variant B, whole-layer to come.
 - **M3 friction (branch `amogh/m3-friction`):** resumable training, pilot configs, evaluation sweep +
   fall collection, CHTC train/eval jobs — code done and tested on CPU; pilots running on Colab (h1 s0 walks; h15 needs ~1.1B to start walking; budget 2B — `docs/06` Q26).
 
@@ -173,7 +175,8 @@ for the quick subset.
   layer name raise instead of silently patching nothing.
 - **Same compiled program for replay (verified):** two differently compiled rollouts of the same
   dynamics diverge after a few dozen steps. Collect and replay falls with one compiled step
-  (`drdiag.analysis.replay.Stepper`) and the same batch shape; patched replays need the same care (06 Q25).
+  (`drdiag.analysis.replay.Stepper`, patch slots on every layer — patches are slot data, never a new program)
+  and the same batch shape. Changing the Stepper means re-collecting falls: bump `STEPPER_VERSION` (06 Q25).
 - **Replay action keys:** the action key at global step t is `fold_in(act_key, t)`; a replay from a
   State saved at step k must pass `t0=k` (`drdiag.analysis.replay`), or sampled actions differ.
 - **Observation leakage (verified):** the stock actor obs `state` (48-d) starts with the

@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from brax.training.acme import running_statistics, specs
 
-from drdiag.analysis import evaluate, replay
+from drdiag.analysis import evaluate, record, replay
 from drdiag.envs import go1, state_io
 from drdiag.policies import mlp_history
 from drdiag.train import stock
@@ -84,7 +84,7 @@ def test_saved_state_is_the_state_at_its_save_index(result):
     assert meta["delta_s"] == row["delta_s"] and int(extras["save_index"][row["env_index"]]) == row["save_index"]
 
     # Re-create the batch from scratch and step it to the save index with the same Stepper program.
-    penv = evaluate.property_env(RUN_CFG, env)
+    penv = record.property_eval(RUN_CFG, env)
     policy = mlp_history.make_inference_fn(networks)(params, deterministic=True)
     batch_eps = episodes[episodes["batch"] == row["batch"]].sort_values("env_index")
     keys = jax.vmap(lambda i: jax.random.fold_in(jax.random.PRNGKey(0), i))(jp.asarray(batch_eps["episode"].to_numpy()))

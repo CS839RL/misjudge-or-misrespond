@@ -20,7 +20,6 @@ batch it lands in. Commands are the env's own random commands (re-drawn from the
 which live in the State) or a fixed forward command.
 """
 
-import dataclasses
 import json
 import time
 from pathlib import Path
@@ -32,36 +31,10 @@ import numpy as np
 import pandas as pd
 
 from drdiag import provenance
+from drdiag.analysis import record as record_mod
 from drdiag.analysis import replay
-from drdiag.envs import friction, go1, state_io
-from drdiag.envs.samplers import REGIONS, RegionSampler
+from drdiag.envs import go1, state_io
 from drdiag.policies import mlp_history
-
-
-@dataclasses.dataclass(frozen=True)
-class PropertyEnv:
-    """A batched, non-resetting env that can be reset at chosen values of the run's property."""
-
-    name: str
-    key: str  # state.info key holding the episode's value
-    sampler: RegionSampler  # the run's training distribution (for region labels)
-    venv: object  # reset_at(keys, values), step(state, action)
-
-    def region(self, value: float) -> str:
-        return REGIONS[self.sampler.region_of(float(value))]
-
-
-def property_env(run_cfg: dict, env) -> PropertyEnv:
-    """PropertyEnv for a run config's "domain_randomization" section.
-
-    Friction only for now; payload and motor strength plug in the same way (Himil's
-    `record.property_eval` on himil/probing has the payload version).
-    """
-    dr = run_cfg.get("domain_randomization")
-    if not isinstance(dr, dict) or dr.get("type") != "friction_regions":
-        raise ValueError(f"evaluation supports friction_regions runs so far, got domain_randomization = {dr!r}")
-    sampler = RegionSampler.from_config(dr)
-    return PropertyEnv("friction", friction.MU_KEY, sampler, friction.FrictionVmapWrapper(env, sampler))
 
 
 def run_id(record: dict) -> str:
@@ -103,7 +76,7 @@ def evaluate(
         print(f"replacing the earlier evaluation in {out_dir} ({len(stale)} files)")
         for f in stale:
             f.unlink()
-    penv = property_env(record["run_cfg"], env)
+    penv = record_mod.property_eval(record["run_cfg"], env)  # friction, payload, motor strength
     policy = mlp_history.make_inference_fn(networks)(params, deterministic=True)
     dt = env.dt
     num_steps = int(round(seconds / dt))
@@ -164,7 +137,8 @@ def evaluate(
                 path, snaps[k],
                 extras={"save_index": targets[k], "episode": ep, "value": vals},
                 meta={"run_id": rid, "batch": b, "delta_s": delta, "replay_steps": n, "dt": dt,
-                      "replay_with": "drdiag.analysis.replay.Stepper, deterministic action, same batch shape"},
+                      "replay_with": "drdiag.analysis.replay.Stepper, deterministic action, same batch shape",
+                      "stepper": replay.STEPPER_VERSION, "patch_layers": list(stepper.patch_layers(state0))},
             )
             rfell = stepper.run(snaps[k], n)[1]["done"]
             rfirst = replay.first_done(rfell)
@@ -188,7 +162,7 @@ def evaluate(
         "run_id": rid, "device_kind": device, "git_commit": commit, "versions": provenance.versions(),
         "settings": {"values": [float(v) for v in values], "episodes_per_value": episodes_per_value,
                      "seconds": seconds, "deltas_s": list(deltas_s), "commands": commands, "vx": vx,
-                     "seed": seed, "batch_size": batch_size},
+                     "seed": seed, "batch_size": batch_size, "stepper": replay.STEPPER_VERSION},
         "wall_s": round(time.monotonic() - t_start, 1),
     })
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))

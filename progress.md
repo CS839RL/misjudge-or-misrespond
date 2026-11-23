@@ -93,15 +93,17 @@ result, not a tuning failure — so hole falls come from the dedicated sweep.)
 
 ## M4 — Probes, patching, first diagnosis
 
-- [ ] Activation recording → dataset (split by episode/seed)
-- [ ] Per-layer ridge probes + controls (random-init net, shuffled labels); R² per region
-- [ ] Probe weights converted to raw activation units; test: probe reads θ_true after Variant A patch
+- [x] Activation recording → dataset (split by episode/seed) — Himil, `drdiag.analysis.record` (property-agnostic, works for friction) — 2026-11-20
+- [x] Per-layer ridge probes + controls (random-init net, shuffled labels); R² per region — Himil, `drdiag.analysis.probes`, `scripts/probe_run.py` — 2026-11-20
+- [ ] Probes on the six friction pilots (Colab, `notebooks/03_m4_friction.ipynb`)
+- [x] Probe weights converted to raw activation units; test: probe reads θ_true after Variant A patch — `probes.fit_probe`; `tests/test_diagnose.py` — 2026-11-23
 - [ ] Gait-phase signal from foot contacts (06 Q19); gait metrics
 - [ ] Targeted vs random-direction patching on common-region pairs → decisive layer (or the curve)
 - [ ] R3 check: probe at l+1 reads the patched value
 - [ ] Decide Q13 (random-direction control per fall), Q14 (recoverability teacher), Q15 (extra labels)
 - [ ] Recoverability teacher (privileged policy) trained
-- [ ] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp
+- [~] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp — done: determinism check, Variant A, matched random directions (Q13), clamp, OOD distance, at every layer, one compiled program (06 Q25), provisional labels (`drdiag.analysis.diagnose`, `scripts/m4_diagnose.py`); CPU end-to-end. Remaining: teacher, Variant B, whole-layer — 2026-11-23
+- [ ] Re-collect the friction falls with the patch-slot Stepper (stepper `slots-v1`; old States are refused) + hole sweep
 - [ ] First label table for hole and beyond falls with all recorded fields
 
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
@@ -126,6 +128,10 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-23** — M4 friction (`amogh/m4-friction`, merged with `himil/patching`): per-fall diagnosis — unpatched
+  check, Variant A, matched random directions, clamp, OOD distance, every layer — through one compiled step with patch
+  slots on every layer (06 Q25); provisional labels. Falls must be re-collected once with the new step. Himil's
+  `test_run_patching_untrained_policy` fails on his branch too (read 6.006 vs target 6.0 at atol 1e-3).
 - **2026-11-23** — All six friction pilots done (H = 15 and H = 1, 3 seeds each, Colab A100): 0 INVALID over 7165
   fall States. H = 15 falls 3.5× more in the rare band (15.6% vs 4.5%) and more beyond (76% vs 61%), tracks better
   at high μ; no hole effect for either (decided: report it). Control queued: H = 1 at 2B (06 Q3).
