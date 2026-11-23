@@ -1,0 +1,22 @@
+{
+  "run_name": "diag_nominal_h15_linvel",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97
+  },
+  "obs": {
+    "strip_linvel": false,
+    "history_len": 15
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": "none",
+  "seed": 0,
+  "_note": "no randomization, base velocity kept, 15-step history: is the history stacking itself harmful?"
+}

@@ -50,7 +50,19 @@ Implementation notes:
 - **Friction:** MuJoCo combines two geoms' friction by **max** unless `priority` differs. The stock
   scene's floor has `priority="1"` (feet 0), so the floor's `geom_friction[floor, 0]` is the
   effective sliding μ (stock DR randomizes exactly that). Keep the priority; verify slip vs. μ.
-- **Payload Δm:** add to torso `body_mass` (and scale/adjust inertia consistently).
+- **Payload Δm — implemented** (`drdiag.envs.property_dr`, spec `Payload`): Δm kg added at the
+  trunk's CoM, spread like the trunk: trunk `body_mass` = 5.204 + Δm, trunk `body_inertia` ×
+  (5.204 + Δm) / 5.204, CoM unchanged, `body_subtreemass` of trunk and world kept consistent.
+  `body_invweight0` (constraint softness only) stays nominal, as in Playground's mass DR (`06` Q21).
+  Same per-episode mechanics as friction: Δm in `state.info["payload_kg"]` (key in `"payload_rng"`),
+  `PropertyVmapWrapper.reset_at` for fixed-value grids, `property_dr.wrap_for_training` (or
+  `wrap_for_training_from_config`) as ppo.train's `wrap_env_fn`. Config:
+  `"domain_randomization": {"type": "payload_regions", …}` (`configs/payload_h15.json`).
+  **Verified (CPU):** standing ground reaction = (12.743 kg + Δm)·g to < 0.5% for Δm ≤ 4 kg
+  (`tests/test_payload_dr.py`). Example ranges *(pilot)*: train Δm ∈ [0, 5] kg, hole [2, 3],
+  rare band [3.5, 4.5]; beyond: Δm > 5 — **superseded 2026-11-19** by the calibration in `06` Q22:
+  pilot ranges train [0, 15] kg, hole [9, 11], rare band [12, 13.5] (ρ = 0.05), beyond 15–20 kg,
+  evaluated with training-style random commands.
 - **Motor strength k:** "torque delivered vs. expected". **Verified (M0):** the Go1 actuators are
   MuJoCo `position` servos: `gainprm[0] = Kp = 35`, `biasprm = (0, −Kp, 0)` — i.e. **no actuator-side
   Kd**; the env's `Kd = 0.5` is passive **joint damping** (`dof_damping`). Torque limits
@@ -140,8 +152,29 @@ With `intervention=None` the output must be bit-identical to the plain network (
 - Controls: (a) same probe on a randomly initialized network of the same architecture,
   (b) shuffled labels (shuffle at episode level). H1: R² ≥ τ_probe and clearly above both.
 - Also fit at l+1 for the R3 check.
+- **Implemented (2026-11-20):** `drdiag.analysis.record` (`record_activations`: rows every `stride`
+  steps while the robot is up and after `settle_s`, random commands by default; property, key and
+  regions come from the run config via `property_eval`, so payload and friction runs work alike;
+  `control_activations`: random-init network, trained normalizer, same observations) and
+  `drdiag.analysis.probes` (`fit_probe`: standardize, ridge path from one SVD per fold, outer
+  GroupKFold(5) by episode for out-of-fold R², inner GroupKFold(3) for α over 10^-2…10^4; probes
+  returned in raw activation units; `probe_layers`: real / shuffled-by-episode / random-init, R², MAE
+  and bias per region; beyond rows predicted by the probe fitted on all in-range rows, never fitted
+  on). Entry point `scripts/probe_run.py`. Tests: `tests/test_probes.py`.
 
 ## 5. Decisive layer via targeted patching (H2)
+
+**Order changed (2026-11-21, payload first):** step 1 is a *set-reading* patch with no donor episode
+(`drdiag.analysis.patching`, `scripts/patch_run.py`): hold the true value at a recipient θ, move the
+layer along the probe direction every step so the probe reads a target T, and compare with unpatched
+robots at θ and at T (paired by reset key and commands). Effect = fraction of the θ→T change in
+standardized gait features (height, vx, torque, duty factor, step frequency, swing-foot height, mean
+thigh and calf angle) and, separately, in the mean action. Control: K random unit directions moved by
+the same amount every step. This is the same intervention as the diagnosis (Variant A) and needs no
+phase matching; a dose-response over T is direct evidence of use. The donor/recipient swap below is
+step 2. Reason: for payload the gait gap between donors is small (2–3 cm trunk height between 2 and
+13 kg), so a phase-matched fraction-of-gap metric on one pair would be noisy.
+
 
 - Choose donor/recipient pairs (θ_d, θ_r) both in the common region with a **large gait gap**
   (e.g., μ = 0.3 vs 1.0); identical seeds, command, initial state.

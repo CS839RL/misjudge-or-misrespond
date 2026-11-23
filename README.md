@@ -104,6 +104,20 @@ uv run python scripts/m3_eval.py --run_dir runs/tiny --values 0.05 0.3 --episode
 # M2 determinism checks (replay twice, no-op intervention, save/load, fall replay) -> JSON; GPU for real
 uv run python scripts/m2_determinism.py --run_dir runs/m0_stock_go1
 uv run python scripts/m2_determinism.py --config configs/m1_friction_h15.json --envs_per_mu 2 --seconds 2  # CPU, ~2 min
+
+# Payload (trunk mass) DR: MLP, 15-step history, height/tilt fall rule, payload common / rare / hole
+uv run python scripts/m0_train_stock.py --config configs/payload_h15.json --run_dir runs/payload_h15 --tiny
+
+# Payload calibration: falls, trunk sag and motor load vs payload -> <run_dir>/payload_env_checks.json
+uv run python scripts/payload_env_checks.py --run_dir runs/m0_stock_go1
+uv run python scripts/payload_env_checks.py --stand --out results/payload_stand_checks.json  # no policy
+
+# Probes (H1): activations on a grid over the run's property, ridge probe per layer with controls
+uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/probe/
+uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0 --reuse --probe mlp   # nonlinear side experiment
+
+# Patching (H2, step 1): set the probe reading at each layer, compare with random directions
+uv run python scripts/patch_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/patch/
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
