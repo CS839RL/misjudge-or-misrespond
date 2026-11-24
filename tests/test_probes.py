@@ -204,3 +204,12 @@ def test_nearly_dead_unit_does_not_blow_up_held_out_predictions():
     x = np.hstack([signal, dead, rng.normal(size=(len(y), 5))])
     fit = probes.fit_probe(x, y, groups)
     assert probes.r2(y, fit.oof) > 0.9
+    # Most units near-dead (the median std is tiny), a few of them firing in single episodes.
+    many_dead = 1e-6 * rng.normal(size=(len(y), 200))
+    for j in range(0, 200, 10):
+        many_dead[groups == j % episodes, j] = 0.5
+    fit = probes.fit_probe(np.hstack([signal, many_dead]), y, groups)
+    assert probes.r2(y, fit.oof) > 0.9
+    # A small but informative unit among normal-scale ones must still be usable.
+    fit = probes.fit_probe(np.hstack([0.01 * signal, rng.normal(size=(len(y), 20))]), y, groups)
+    assert probes.r2(y, fit.oof) > 0.9

@@ -228,8 +228,10 @@ def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1) -> pd.D
     Provisional labels until the teacher, Variant B and the whole-layer patch exist (docs/03 §6):
       INVALID            unpatched replay did not fall at the recorded step (determinism bug)
       MISJUDGMENT        A survives and at most `max_random_saves` of the random directions do (Q13)
-      NONSPECIFIC        A survives but more random directions do too: an unrelated nudge saves it
-      SAVED_BY_CLAMPING  beyond range: A fails, clamp to the range end survives
+      NONSPECIFIC        A (or, beyond range, the clamp) survives but more random directions do too:
+                         an unrelated nudge of the same size saves it
+      SAVED_BY_CLAMPING  beyond range: A fails, clamp to the range end survives, ≤ `max_random_saves`
+                         random directions do (same control as A)
       A_FAILS            A fails — candidate MISRESPONSE / UNRECOVERABLE, pending teacher, B, whole-layer
     """
     key = ["run_id", "episode", "delta_s"]
@@ -261,7 +263,9 @@ def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1) -> pd.D
     lab[saved & specific] = "MISJUDGMENT"
     lab[saved & ~specific] = "NONSPECIFIC"
     clamp_ok = df["clamp_survived"].fillna(False).to_numpy(bool)
-    lab[~saved & (df["region"].to_numpy() == "beyond") & clamp_ok] = "SAVED_BY_CLAMPING"
+    clamped = ~saved & (df["region"].to_numpy() == "beyond") & clamp_ok
+    lab[clamped & specific] = "SAVED_BY_CLAMPING"
+    lab[clamped & ~specific] = "NONSPECIFIC"
     lab[~df["reproduced"].to_numpy(bool)] = "INVALID"
     df["label"] = lab
     return df.reset_index()

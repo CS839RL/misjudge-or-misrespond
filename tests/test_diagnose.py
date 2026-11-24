@@ -124,6 +124,7 @@ def test_label_rules():
         (2, "beyond", True, [True, True, True], False, True),   # saved by clamping
         (3, "beyond", True, [True, True, True], True, True),    # A fails
         (4, "hole", False, [True, True, True], None, False),    # invalid wins
+        (5, "beyond", True, [False, False, True], False, True), # clamp saves, but so do random nudges
     ]:
         add(ep, region, "none", True, reproduced=repro)
         add(ep, region, "A", a_fell)
@@ -132,4 +133,4 @@ def test_label_rules():
         if clamp_fell is not None:
             add(ep, region, "clamp", clamp_fell)
     lab = diagnose.label(pd.DataFrame(rows), "h1").set_index("episode")["label"]
-    assert lab.to_dict() == {0: "MISJUDGMENT", 1: "NONSPECIFIC", 2: "SAVED_BY_CLAMPING", 3: "A_FAILS", 4: "INVALID"}
+    assert lab.to_dict() == {0: "MISJUDGMENT", 1: "NONSPECIFIC", 2: "SAVED_BY_CLAMPING", 3: "A_FAILS", 4: "INVALID", 5: "NONSPECIFIC"}
