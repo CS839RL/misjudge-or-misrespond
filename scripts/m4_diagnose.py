@@ -16,15 +16,19 @@ Writes to <run_dir>/diagnose/ (or --out_dir):
 Exit code 1 if any unpatched replay fails to reproduce its fall (INVALID).
 """
 
-import argparse
-import json
-import time
-from pathlib import Path
+from drdiag import xla_flags
 
-import pandas as pd
+xla_flags.set_replay_flags()  # before jax touches a device: same flags as fall collection (06 Q27)
 
-from drdiag.analysis import diagnose, probes
-from drdiag.train import stock
+import argparse  # noqa: E402
+import json  # noqa: E402
+import time  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import pandas as pd  # noqa: E402
+
+from drdiag.analysis import diagnose, probes  # noqa: E402
+from drdiag.train import stock  # noqa: E402
 
 
 def main() -> None:

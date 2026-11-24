@@ -39,7 +39,7 @@ import jax.numpy as jp
 import numpy as np
 import pandas as pd
 
-from drdiag import provenance
+from drdiag import provenance, xla_flags
 from drdiag.analysis import patching, replay
 from drdiag.analysis import record as record_mod
 from drdiag.analysis.probes import Probe
@@ -162,6 +162,10 @@ def diagnose(
         if meta.get("stepper") != replay.STEPPER_VERSION:
             raise ValueError(f"{state_file} was collected with stepper {meta.get('stepper')!r}, this code replays with "
                              f"{replay.STEPPER_VERSION!r}: re-run the evaluation (scripts/m3_eval.py) to re-collect")
+        if meta.get("xla_replay_flags") != xla_flags.active_replay_flags():
+            raise ValueError(f"{state_file} was collected with XLA flags {meta.get('xla_replay_flags')}, this process has "
+                             f"{xla_flags.active_replay_flags()}: a different program (06 Q27). Call "
+                             "drdiag.xla_flags.set_replay_flags() before jax starts, and re-collect if needed")
         n = int(meta["replay_steps"])
         steps = n + int(round(settings.extra_s / dt))
         idx = g["env_index"].to_numpy(np.int64)

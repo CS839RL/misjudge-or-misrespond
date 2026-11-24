@@ -165,9 +165,10 @@ for the quick subset.
   default. The stock Go1 scene avoids this: the floor has `priority="1"`, so the floor's
   friction and condim win (MJX honours priority per step). **Keep the floor priority** when
   randomizing μ, and still verify by measuring slip vs μ.
-- **GPU nondeterminism:** set `XLA_FLAGS=--xla_gpu_deterministic_ops=true` (verified to
-  exist in current XLA), use `impl="jax"` (§3.1), and verify bitwise-identical unpatched
-  replays before trusting any diagnosis (`scripts/m0_eval_stock.py`, later `tests/`).
+- **GPU nondeterminism:** every script that collects or replays falls calls
+  `drdiag.xla_flags.set_replay_flags()` before jax starts (deterministic ops + autotuning off, so a
+  fall collected in one process replays in another — 06 Q27); use `impl="jax"` (§3.1); verify
+  bitwise-identical unpatched replays before trusting any diagnosis (INVALID must be 0).
 - **Patching once is not patching.** History stacking recomputes the estimate next step;
   GRU hidden state carries the old one. Re-apply the intervention every step.
 - **Intervention no-op test:** patching with the activation's own value must reproduce the

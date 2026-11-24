@@ -30,7 +30,7 @@ import jax.numpy as jp
 import numpy as np
 import pandas as pd
 
-from drdiag import provenance
+from drdiag import provenance, xla_flags
 from drdiag.analysis import record as record_mod
 from drdiag.analysis import replay
 from drdiag.envs import go1, state_io
@@ -138,7 +138,8 @@ def evaluate(
                 extras={"save_index": targets[k], "episode": ep, "value": vals},
                 meta={"run_id": rid, "batch": b, "delta_s": delta, "replay_steps": n, "dt": dt,
                       "replay_with": "drdiag.analysis.replay.Stepper, deterministic action, same batch shape",
-                      "stepper": replay.STEPPER_VERSION, "patch_layers": list(stepper.patch_layers(state0))},
+                      "stepper": replay.STEPPER_VERSION, "patch_layers": list(stepper.patch_layers(state0)),
+                      "xla_replay_flags": xla_flags.active_replay_flags()},
             )
             rfell = stepper.run(snaps[k], n)[1]["done"]
             rfirst = replay.first_done(rfell)
@@ -162,7 +163,8 @@ def evaluate(
         "run_id": rid, "device_kind": device, "git_commit": commit, "versions": provenance.versions(),
         "settings": {"values": [float(v) for v in values], "episodes_per_value": episodes_per_value,
                      "seconds": seconds, "deltas_s": list(deltas_s), "commands": commands, "vx": vx,
-                     "seed": seed, "batch_size": batch_size, "stepper": replay.STEPPER_VERSION},
+                     "seed": seed, "batch_size": batch_size, "stepper": replay.STEPPER_VERSION,
+                     "xla_replay_flags": xla_flags.active_replay_flags()},
         "wall_s": round(time.monotonic() - t_start, 1),
     })
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))

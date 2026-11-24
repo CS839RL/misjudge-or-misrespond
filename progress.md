@@ -128,6 +128,10 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-24** — First GPU diagnosis (`m3_friction_h15_s0`, Colab L4): unpatched replays did not reproduce (21% at
+  Δ 0.25 s, ~1% at 1 s) — `m4_diagnose.py` lacked the deterministic flag. All collect/replay scripts now set the same
+  flags (deterministic ops + no autotuning, `drdiag.xla_flags`), recorded in States and checked. h1 probe blew up
+  (R² −6897) from near-dead units; standardization floored. Re-collect + re-run needed (06 Q27).
 - **2026-11-23** — M4 friction (`amogh/m4-friction`, merged with `himil/patching`): per-fall diagnosis — unpatched
   check, Variant A, matched random directions, clamp, OOD distance, every layer — through one compiled step with patch
   slots on every layer (06 Q25); provisional labels. Falls must be re-collected once with the new step. Himil's
