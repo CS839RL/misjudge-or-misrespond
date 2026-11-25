@@ -13,8 +13,10 @@ each job ships the project code (a committed snapshot) alongside it.
 | `m2_determinism.sub` | The M2 determinism checks on one GPU |
 | `train.sub` | Train a config for seeds 0–2, one GPU job each; resumable |
 | `eval.sub` | Evaluation sweep + fall collection for one trained run |
+| `motor_checks.sub` | Motor-strength calibration (`motor_env_checks.py`) for one trained run |
 
-Replace `<netid>` below with your NetID. CHTC's own guides (GPU jobs, Apptainer, `/staging`) are the
+Replace `<netid>` below with your NetID (set `NETID` in the submit files, or pass `NETID=<netid>` to
+`condor_submit`). CHTC's own guides (GPU jobs, Apptainer, `/staging`) are the
 reference if anything here disagrees with them.
 
 ## One-time: build the image (~20–30 min)
@@ -32,11 +34,12 @@ When the interactive job starts:
 ```bash
 apptainer build drdiag_v1.sif drdiag.def
 apptainer test drdiag_v1.sif          # prints jax 0.9.2, brax 0.14.2, mujoco 3.6.0
-mv drdiag_v1.sif /staging/<netid>/
+mv drdiag_v1.sif /staging/<n>/<netid>/     # <n> = first letter of your NetID, e.g. /staging/s/smith/
 exit
 ```
 
-If you don't have a `/staging/<netid>/` directory yet, request one from CHTC (the image is several GB,
+CHTC's staging layout is `/staging/<first letter>/<netid>/`; the submit files build that path from
+`NETID`. If you don't have a staging directory yet, request one from CHTC (the image is several GB,
 too large for home).
 
 ## Pick the GPU model for diagnosis

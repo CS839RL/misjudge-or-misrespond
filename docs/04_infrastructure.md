@@ -49,7 +49,7 @@ The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only an
 - **Implemented (M2):** Apptainer image `scripts/chtc/drdiag.def` = python:3.12-slim + the exact pins from
   `uv.lock` (`scripts/chtc/requirements.txt`, installed with `--require-hashes`; a test keeps it in sync)
   + Menagerie baked in at build time (jobs need no network). CUDA libs are the nvidia-* pip wheels; the
-  host supplies the driver. Built in an interactive build job (`build.sub`), stored in `/staging/<netid>/`
+  host supplies the driver. Built in an interactive build job (`build.sub`), stored in `/staging/<n>/<netid>/` (`<n>` = first letter of the NetID)
   as `drdiag_vN.sif` (bump N when the lock changes). Project code is not in the image: each job ships the
   committed tree as a tarball (`package_code.sh`, refuses a dirty tree) and records the commit
   (`DRDIAG_GIT_COMMIT`). Step-by-step: `scripts/chtc/README.md`. **VERIFY on first use:** the

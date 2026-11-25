@@ -6,7 +6,7 @@ From: python:3.12-slim-bookworm
 # NOT in the image; each job ships it as a tarball (package_code.sh), so the image only changes
 # when uv.lock does. CUDA libraries come from the nvidia-* pip wheels; the host provides the driver.
 #
-# Build on CHTC (build.sub), then copy the .sif to /staging/<netid>/. See scripts/chtc/README.md.
+# Build on CHTC (build.sub), then copy the .sif to /staging/<n>/<netid>/ (<n> = first letter). See scripts/chtc/README.md.
 
 %files
     requirements.txt /opt/drdiag/requirements.txt

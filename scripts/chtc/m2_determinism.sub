@@ -5,14 +5,20 @@
 #   condor_submit scripts/chtc/m2_determinism.sub RUN=m0_stock_go1  # trained run in runs/<RUN>/ (config.json + params.pkl)
 # Results: out/m2_determinism_<name>_<cluster>.json (GPU model, versions, commit); driver + GPU in logs/m2_<cluster>.out.
 
-NETID     = CHANGE_ME
-IMAGE     = drdiag_v1.sif
+# Defaults only: NAME=value on the condor_submit command line is set before this file is read, so a
+# plain assignment here would overwrite it.
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
 # Diagnosis runs on ONE fixed GPU model (CLAUDE.md §7). Until it is chosen, any GPU with >= 16 GB.
 # Once chosen, uncomment (name exactly as `condor_status ... -af CUDADeviceName` prints it):
 # GPU_MODEL = NVIDIA A100-SXM4-80GB
 
 universe        = container
-container_image = osdf:///chtc/staging/$(NETID)/$(IMAGE)
+container_image = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
 
 executable = scripts/chtc/run.sh
 if defined RUN
