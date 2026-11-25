@@ -1,7 +1,7 @@
 {
   "run_name": "motor_h15",
   "milestone": "M3",
-  "purpose": "Motor-strength pilot, MLP-H with H = 15. 2B steps, as for friction (docs/06 Q23, Q26). PLACEHOLDER ranges (weak side = beyond); set them from the stock-policy calibration (docs/06 Q6).",
+  "purpose": "Motor-strength pilot, MLP-H with H = 15. 2B steps, as for friction (docs/06 Q23, Q26). Ranges v1 from the stock-policy walking calibration (docs/06 Q6).",
   "env_name": "Go1JoystickFlatTerrain",
   "env_overrides": {
     "impl": "jax"
@@ -23,7 +23,7 @@
   "domain_randomization": {
     "type": "motor_regions",
     "train_range": [
-      0.4,
+      0.45,
       1.1
     ],
     "hole": [
@@ -31,24 +31,25 @@
       0.7
     ],
     "rare_band": [
-      0.4,
-      0.45
+      0.45,
+      0.5
     ],
     "rho_rare": 0.05
   },
   "eval": {
     "values": [
-      0.2,
-      0.25,
       0.3,
       0.35,
       0.4,
       0.425,
       0.45,
+      0.475,
       0.5,
       0.55,
       0.6,
+      0.625,
       0.65,
+      0.675,
       0.7,
       0.75,
       0.85,
