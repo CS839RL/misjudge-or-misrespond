@@ -118,7 +118,7 @@ INVALID rate is 0.
 - [x] `evaluate.property_env` accepts any `property_dr` type (payload, motor), not only friction — 2026-11-22
 - [x] Configs `configs/motor_h1.json` (200M) and `configs/motor_h15.json` (2B, 06 Q26), placeholder ranges; tiny CPU run trains, evaluates (falls saved, 0 INVALID), probes and patches — 2026-11-22
 - [x] Calibration script `scripts/motor_env_checks.py` (saturation against each motor's own k-scaled limit); zero-action standing run on CPU: collapses at k ≤ 0.5, 31% at 0.6, 0% at 1.0 (`06` Q6) — 2026-11-22
-- [ ] Calibration with a walking policy (stock M0 policy, GPU, random commands): falls, height percentiles, fall-rule false positives, saturation vs k → choose ranges
+- [x] Calibration with a walking policy (stock policy retrained on CHTC, random commands): falls 80% at k 0.5, 11% at 0.6, 0% at ≥ 0.7 → ranges v1: train [0.45, 1.1], rare [0.45, 0.5], hole [0.6, 0.7] (`06` Q6) — 2026-11-25
 - [ ] Motor pilot policies: MLP-H, H = 1 (200M) and H = 15 (2B), 2–3 seeds
 - [ ] Evaluation sweep + fall collection; ≥ 50 falls in rare and beyond, INVALID 0
 - [ ] Probes and set-reading patches (`probe_run.py`, `patch_run.py`)
@@ -134,6 +134,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-25** — CHTC running for motor strength (`drdiag_v1.sif` built in a batch build job; submit-file
+  overrides fixed). Stock policy retrained (`m0_stock_go1_s0`, 206M, reward 28.2); walking calibration →
+  motor ranges v1 (06 Q6). H = 1 pilot `motor_h1_s0` started.
 - **2026-11-22** — `m3_friction_h15_s0` final (2.06B, reward ≈ 27): tracks better than H = 1 on high μ but
   falls more at low μ (rare 11.2% vs 4.4%, beyond 75% vs 59%); hole 0.6%, again no excess. 1289/1289 fall
   replays reproduced on the A100 (06 Q3).

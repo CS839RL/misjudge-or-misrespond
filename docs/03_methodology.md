@@ -75,8 +75,8 @@ Implementation notes:
   `"motor_rng"`). Config: `"domain_randomization": {"type": "motor_regions", …}`
   (`configs/motor_h1.json`, `configs/motor_h15.json`). **Verified (CPU):** MJX's `actuator_force` is
   exactly k × nominal below the limit and k × the limit at saturation, for k = 0.3 / 0.6 / 1.2
-  (`tests/test_motor_dr.py`). Ranges in the configs are placeholders (train [0.4, 1.1], hole
-  [0.6, 0.7], rare [0.4, 0.45], beyond = weaker) until the walking-policy calibration (`06` Q6).
+  (`tests/test_motor_dr.py`). **Ranges v1 (2026-11-25, `06` Q6):** train [0.45, 1.1], rare band
+  [0.45, 0.5] (ρ_rare 0.05), hole [0.6, 0.7]; beyond = 0.3–0.425 (weaker) and 1.2 (stronger than nominal).
 
 ## 2. Policies
 
