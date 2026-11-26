@@ -128,7 +128,8 @@ INVALID rate is 0.
 - [x] Motor pilot policies on CHTC, seeds 0–2: H = 1 (213M; reward 26.9 / 27.9 / 24.5) and H = 15 (2.03B; 28.2 / 28.5 / 25.3) — 2026-11-26
 - [x] Evaluation sweep + fall collection, all 6 on the A100-80GB: falls rare 5–6% (H = 1) vs 20–24% (H = 15), beyond 47–50% vs 66–71%, common ≤ 1.3%, hole ≤ 1% (no excess); 6886 falls replayed, INVALID 0 (`06` Q30) — 2026-11-26
 - [x] Probes and set-reading patches, all 6 (Mac CPU): k readable (H = 1 best h0 R² ≈ 0.84; H = 15 input 0.93), no decisive layer in any policy (targeted ≤ random at h0–h2) (`06` Q29, Q30) — 2026-11-26
-- [ ] Per-fall diagnosis (M4) on the motor falls
+- [x] Per-fall diagnosis (M4 code from `amogh/m4-friction`) on all 6, A100-80GB, 0 INVALID: Variant A ≈ random directions in every region and Δ — at chance, as friction (`06` Q30) — 2026-11-26
+- [ ] Teacher check (unrecoverable vs misresponse) once it lands in M4
 
 ## After the pilot
 
@@ -141,6 +142,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-26** — Motor diagnosis (merged M4): falls re-collected with the patch-slot Stepper, 0 INVALID; Variant A
+  saves no more than matched random directions (H = 15 rare Δ 1 s: 48% vs 43%), nothing saves at Δ 0.25 s — at
+  chance, like friction (06 Q30). Checkpoints archived to staging (one tar per run; staging has a 1000-file limit).
 - **2026-11-26** — Motor pilots done (6 policies, evals, probes, patches). H = 15 falls 4× more than H = 1 in
   the rare band; no decisive layer anywhere. Probe bug found for H = 15: near-dead units take 97–100% of the
   probe direction, so h0/h1 patches moved ignored units; same cause as friction (06 Q27); rerun with a scale floor (06 Q29).
