@@ -1,8 +1,11 @@
-# Probes or set-reading patches for a trained run, on one GPU. From the repo root on the submit node,
+# Probes, set-reading patches or the per-fall diagnosis for a trained run, on one GPU. From the repo root on the submit node,
 # with the run in out/<RUN>/:
 #   scripts/chtc/package_code.sh
 #   condor_submit scripts/chtc/analysis.sub NETID=<netid> RUN=motor_h1_s0 STEP=probe   # -> out/<RUN>_probe/
 #   condor_submit scripts/chtc/analysis.sub NETID=<netid> RUN=motor_h1_s0 STEP=patch   # needs out/<RUN>_probe/ -> out/<RUN>_patch/
+#   condor_submit scripts/chtc/analysis.sub NETID=<netid> RUN=motor_h1_s0 STEP=diagnose "GPU_MODEL=NVIDIA A100-SXM4-80GB"
+#       per-fall diagnosis (m4_diagnose.py): needs out/<RUN>_eval/ and out/<RUN>_probe/ -> out/<RUN>_diagnose/.
+#       GPU_MODEL must be the model the falls were collected on (the eval's summary.json, device_kind).
 
 # Defaults only: NAME=value on the condor_submit command line is set before this file is read, so a
 # plain assignment here would overwrite it.
@@ -25,6 +28,8 @@ ARGS_probe  = scripts/probe_run.py --run_dir . --out_dir out/$(RUN)_probe
 INPUT_probe = drdiag_code.tar.gz, out/$(RUN)/config.json, out/$(RUN)/params.pkl
 ARGS_patch  = scripts/patch_run.py --run_dir . --probe_dir $(RUN)_probe --out_dir out/$(RUN)_patch
 INPUT_patch = $(INPUT_probe), out/$(RUN)_probe
+ARGS_diagnose  = scripts/m4_diagnose.py --run_dir . --eval_dir $(RUN)_eval --probe_dir $(RUN)_probe --out_dir out/$(RUN)_diagnose
+INPUT_diagnose = $(INPUT_patch), out/$(RUN)_eval
 arguments            = $(ARGS_$(STEP))
 transfer_input_files = $(INPUT_$(STEP))
 transfer_output_files = out
@@ -33,6 +38,9 @@ request_gpus        = 1
 gpus_minimum_memory = 16000
 +WantGPULab         = true
 +GPUJobLength       = "short"
+if defined GPU_MODEL
+  require_gpus = (DeviceName == "$(GPU_MODEL)")
+endif
 
 request_cpus   = 4
 request_memory = 32GB
