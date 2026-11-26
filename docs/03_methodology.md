@@ -226,6 +226,8 @@ combinations the table doesn't cover (Q15).
 
 Output: one row per (fall, Δ) with all outcomes, readings, distances, labels.
 
+**Implemented so far (2026-11-23, `drdiag.analysis.diagnose`, `scripts/m4_diagnose.py`):** steps 0, 1, 3, 5 and the Q13 random control, at every layer (so L* can be chosen afterwards). Each saved State file (one batch, one Δ) is replayed as a whole batch — replays are only bitwise with the recorded batch shape — under: unpatched; Variant A per layer; K = 5 matched random directions per layer; clamp (beyond only). All through one compiled step with per-layer patch slots (06 Q25). A replay runs Δ + 2 s; surviving that is a save. Recorded per (fall, Δ, condition): fell, fall index, time gained, every layer's probe reading (mean while up; over the Δ window), Mahalanobis distance per layer (Ledoit–Wolf on the probe run's in-range activations; p99 of the training rows stored for the OOD flag). `diagnose.label(outcomes, layer)` gives provisional labels (06 Q13, Q15). Not yet: teacher (step 2, 06 Q14), Variant B (step 4) and whole-layer (step 6) — the slots support both (B: target = the donor's reading each step; whole-layer: donor activation); they need donor episodes (06 Q19).
+
 **Implemented (M3) — the inputs:** `drdiag.analysis.evaluate` (`scripts/m3_eval.py`) rolls out the run at
 each value of its grid (deterministic action, random commands by default, one episode per env, 20 s),
 writes `episodes.parquet` (one row per episode) and, for every fall and Δ, saves the State Δ before the

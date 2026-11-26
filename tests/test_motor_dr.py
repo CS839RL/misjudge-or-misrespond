@@ -7,7 +7,7 @@ import pytest
 from mujoco import mjx
 from mujoco_playground import registry
 
-from drdiag.analysis import evaluate
+from drdiag.analysis import record
 from drdiag.envs import go1, property_dr, state_io
 from drdiag.envs.samplers import RegionSampler
 
@@ -163,7 +163,7 @@ def test_restore_and_continue_through_full_env_chain(tmp_path):
 
 
 def test_evaluation_env_for_motor_runs(env):
-    penv = evaluate.property_env({"domain_randomization": DR_CFG}, env)
+    penv = record.property_eval({"domain_randomization": DR_CFG}, env)
     assert (penv.name, penv.key) == ("motor", "motor_k")
     assert isinstance(penv.venv, property_dr.PropertyVmapWrapper)
     assert [penv.region(v) for v in (0.52, 0.6, 0.75, 1.0, 0.4, 1.3)] == ["rare", "common", "hole", "common", "beyond", "beyond"]

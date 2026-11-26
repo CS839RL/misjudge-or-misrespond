@@ -52,11 +52,20 @@ class ProbeFit:
     alphas: np.ndarray  # alpha chosen in each outer fold
 
 
+SCALE_FLOOR = 0.1  # relative to the layer's RMS unit std (0.01 was too low, 06 Q27)
+
+
 def _standardize(x: np.ndarray):
+    """Column mean and scale. The scale is floored at SCALE_FLOOR × the RMS of the unit stds: a nearly
+    dead unit (std ~1e-6 in the fitted rows) would otherwise be blown up to unit variance, and one
+    held-out episode where it fires gives predictions off by orders of magnitude (h1 of
+    m3_friction_h15_s0: R² = −6897, 06 Q27). RMS, not median: in that layer most units are near-dead,
+    so the median std is itself tiny (a median floor still gave R² = −2.5)."""
     mean = x.mean(axis=0)
     scale = x.std(axis=0)
-    scale = np.where(scale > 1e-8, scale, 1.0)
-    return mean, scale
+    rms = float(np.sqrt(np.mean(scale**2)))
+    floor = max(SCALE_FLOOR * rms, 1e-8) if rms > 0 else 1.0
+    return mean, np.maximum(scale, floor)
 
 
 def _ridge_path(xs: np.ndarray, y: np.ndarray, alphas: np.ndarray):
