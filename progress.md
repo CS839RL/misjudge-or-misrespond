@@ -119,9 +119,10 @@ INVALID rate is 0.
 - [x] Configs `configs/motor_h1.json` (200M) and `configs/motor_h15.json` (2B, 06 Q26), placeholder ranges; tiny CPU run trains, evaluates (falls saved, 0 INVALID), probes and patches — 2026-11-22
 - [x] Calibration script `scripts/motor_env_checks.py` (saturation against each motor's own k-scaled limit); zero-action standing run on CPU: collapses at k ≤ 0.5, 31% at 0.6, 0% at 1.0 (`06` Q6) — 2026-11-22
 - [x] Calibration with a walking policy (stock policy retrained on CHTC, random commands): falls 80% at k 0.5, 11% at 0.6, 0% at ≥ 0.7 → ranges v1: train [0.45, 1.1], rare [0.45, 0.5], hole [0.6, 0.7] (`06` Q6) — 2026-11-25
-- [ ] Motor pilot policies: MLP-H, H = 1 (200M) and H = 15 (2B), 2–3 seeds
-- [ ] Evaluation sweep + fall collection; ≥ 50 falls in rare and beyond, INVALID 0
-- [ ] Probes and set-reading patches (`probe_run.py`, `patch_run.py`)
+- [x] Motor pilot policies on CHTC, seeds 0–2: H = 1 (213M; reward 26.9 / 27.9 / 24.5) and H = 15 (2.03B; 28.2 / 28.5 / 25.3) — 2026-11-26
+- [x] Evaluation sweep + fall collection, all 6 on the A100-80GB: falls rare 5–6% (H = 1) vs 20–24% (H = 15), beyond 47–50% vs 66–71%, common ≤ 1.3%, hole ≤ 1% (no excess); 6886 falls replayed, INVALID 0 (`06` Q28) — 2026-11-26
+- [x] Probes and set-reading patches, all 6 (Mac CPU): k readable (H = 1 best h0 R² ≈ 0.84; H = 15 input 0.93), no decisive layer in any policy (targeted ≤ random at h0–h2) (`06` Q27, Q28) — 2026-11-26
+- [ ] Per-fall diagnosis (M4) on the motor falls
 
 ## After the pilot
 
@@ -134,6 +135,9 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-26** — Motor pilots done (6 policies, evals, probes, patches). H = 15 falls 4× more than H = 1 in
+  the rare band; no decisive layer anywhere. Probe bug found for H = 15: near-dead units take 97–100% of the
+  probe direction, so h0/h1 patches moved ignored units; rerun with a scale floor (06 Q27).
 - **2026-11-25** — CHTC running for motor strength (`drdiag_v1.sif` built in a batch build job; submit-file
   overrides fixed). Stock policy retrained (`m0_stock_go1_s0`, 206M, reward 28.2); walking calibration →
   motor ranges v1 (06 Q6). H = 1 pilot `motor_h1_s0` started.
