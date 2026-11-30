@@ -7,13 +7,21 @@ Needs the run's probes first:   python scripts/probe_run.py --run_dir runs/paylo
 Then:                           python scripts/patch_run.py --run_dir runs/payload_h1_s0
 
 Defaults come from the run's training range: recipients at 20% and 53% of the range, targets at six
-evenly spaced values across it, layers input/h0/h1/h2, 5 random directions, 32 envs per condition,
-8 s, fixed forward command 1 m/s.
+evenly spaced values across it, layers input/h0/h1/h2, two directions (the probe direction and the
+mean-difference direction, each with 5 matched-size random controls), 32 envs per condition, 8 s,
+fixed forward command 1 m/s. The mean-difference direction is computed from the probing dataset
+(<probe_dir>/activations.npz), so run probe_run.py without --no_save_acts first.
+
+The headline is the ACTION effect pooled over targets, with a 95% bootstrap interval: the patch
+changes what the policy believes, not the real property, so for payload the gait can move away from
+a truly heavier robot's while the actions move toward its actions (see analysis/patching.py).
 
 Writes to <run_dir>/patch/ (or --out_dir):
     patch_episodes.parquet  one row per episode: condition, gait features, mean actions, probe readings
-    patch_effects.csv       per (layer, kind, direction, recipient, target): gait/action effect, falls
-    patch_summary.csv       per (layer, target): probe effect vs random (mean, |max|)
+    patch_pooled.csv        per (layer, kind, direction k, measure): pooled effect and interval
+    patch_summary.csv       per (layer, direction, measure): effect, interval, matched random controls
+    patch_effects.csv       per (layer, kind, k, recipient, target): per-target effects and feature deltas
+    directions.npz          the mean-difference directions β per layer
 """
 
 import argparse
@@ -45,6 +53,8 @@ def main() -> None:
     p.add_argument("--commands", choices=["fixed", "random"], default="fixed")
     p.add_argument("--vx", type=float, default=1.0)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--directions", default="probe,meandiff", help="comma-separated: probe, meandiff")
+    p.add_argument("--n_boot", type=int, default=200)
     args = p.parse_args()
 
     run_dir = Path(args.run_dir)
@@ -52,8 +62,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     env, networks, params, run_record = stock.load_networks(run_dir)
     run_cfg = run_record["run_cfg"]
-    probe_path = Path(args.probe_dir or run_dir / "probe") / "probes.npz"
+    probe_dir = Path(args.probe_dir or run_dir / "probe")
+    probe_path = probe_dir / "probes.npz"
     probes_by_layer = probes.load_probes(probe_path)
+    directions = tuple(args.directions.split(","))
+    layers = tuple(args.layers.split(","))
 
     sampler = record.property_eval(run_cfg, env).sampler
     span = sampler.high - sampler.low
@@ -62,37 +75,58 @@ def main() -> None:
     )
     targets = _floats(args.targets) or tuple(np.round(np.linspace(sampler.low, sampler.high, 6), 2).tolist())
     grid = patching.PatchGrid(
-        layers=tuple(args.layers.split(",")), recipients=recipients, targets=targets, n_random=args.n_random,
+        layers=layers, recipients=recipients, targets=targets, n_random=args.n_random,
         envs=args.envs, seconds=args.seconds, settle_s=args.settle, commands=args.commands, vx=args.vx,
-        seed=args.seed,
+        seed=args.seed, directions=directions,
     )
-    print(f"recipients {recipients}  targets {targets}  layers {grid.layers}  probes from {probe_path}")
+    print(f"recipients {recipients}  targets {targets}  layers {layers}  directions {directions}")
+
+    meandiff = None
+    if "meandiff" in directions:
+        ds = record.ActivationDataset.load(probe_dir / "activations.npz")
+        in_range = ds.meta["region"].to_numpy() != "beyond"
+        meandiff = {l: patching.mean_difference_direction(ds.acts[l][in_range], ds.meta["value"].to_numpy()[in_range])
+                    for l in layers}
+        np.savez(out / "directions.npz", **{f"{l}__beta": b for l, b in meandiff.items()})
+        print("cosine(probe direction, mean-difference direction): " + "  ".join(
+            f"{l} {float(probes_by_layer[l].w @ b / (np.linalg.norm(probes_by_layer[l].w) * np.linalg.norm(b))):+.2f}"
+            for l, b in meandiff.items()))
 
     t0 = time.monotonic()
-    eps = patching.run_patching(networks, params, run_cfg, env, probes_by_layer, grid)
+    eps = patching.run_patching(networks, params, run_cfg, env, probes_by_layer, grid, meandiff=meandiff)
     eps.to_parquet(out / "patch_episodes.parquet")
     eff = patching.effects(eps)
     eff.to_csv(out / "patch_effects.csv", index=False)
-    summ = patching.summarize(eff)
+    pooled = patching.pooled_effects(eps, n_boot=args.n_boot, seed=args.seed)
+    pooled.to_csv(out / "patch_pooled.csv", index=False)
+    summ = patching.summarize(pooled)
     summ.to_csv(out / "patch_summary.csv", index=False)
     print(f"{len(eps)} episodes ({time.monotonic() - t0:.0f} s)\n")
 
-    cols = ["target", "gait_effect", "random_mean_gait_effect", "random_absmax_gait_effect",
-            "action_effect", "random_mean_action_effect", "random_absmax_action_effect", "fall_rate"]
-    for layer in grid.layers:
-        print(f"[{layer}]  effect = fraction of the way to a robot that really carries the target (1 = all the way)")
-        print(summ[summ.layer == layer][cols].round(2).to_string(index=False))
-        reads = eff[(eff.layer == layer) & (eff.kind == "probe")]
-        read_cols = [c for c in reads.columns if c.startswith("read/")]
-        if read_cols:
-            r = reads.groupby("target")[read_cols].mean().round(2)
-            print("  probe readings during the probe patch (patched layer should equal the target):")
-            print("  " + r.to_string().replace("\n", "\n  "))
+    print("Pooled effect: fraction of the way to a robot that really has the target value (1 = all the way),")
+    print("95% interval over robots; random = the direction's matched-size random controls (mean, largest |.|).")
+    print("ACTION effect is the primary measure; GAIT can move the other way when the policy acts on a belief.\n")
+    view = summ.copy()
+    view["interval"] = view.apply(lambda r: f"[{r.lo:+.2f}, {r.hi:+.2f}]", axis=1)
+    for measure in ("action", "gait"):
+        v = view[view.measure == measure].set_index(["layer", "direction"]).reindex(
+            [(l, d) for l in layers for d in directions if (l, d) in set(zip(view.layer, view.direction))])
+        print(f"{measure.upper()} effect")
+        print(v[["effect", "interval", "random_mean", "random_absmax"]].round(2).to_string())
         print()
+    for kind in directions:
+        reads = eff[eff.kind == kind]
+        read_cols = [c for c in reads.columns if c.startswith("read/")]
+        if read_cols and not reads.empty:
+            r = reads.groupby(["layer", "target"])[read_cols].mean().round(2)
+            print(f"probe readings during the {kind} patch (by patched layer and target):")
+            print(r.to_string())
+            print()
     ref = eps[eps.kind == "none"].groupby("recipient")[list(patching.GAIT_FEATURES) + ["fell"]].mean().round(3)
     print("unpatched robots at each true value (the references):")
     print(ref.to_string())
-    print(f"\nwrote {out}/patch_episodes.parquet, patch_effects.csv, patch_summary.csv")
+    print(f"\nwrote {out}/patch_summary.csv, patch_pooled.csv, patch_effects.csv, patch_episodes.parquet"
+          + (", directions.npz" if meandiff else ""))
 
 
 if __name__ == "__main__":
