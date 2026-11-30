@@ -55,6 +55,10 @@ The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only an
   (`DRDIAG_GIT_COMMIT`). Step-by-step: `scripts/chtc/README.md`. **VERIFY on first use:** the
   `osdf:///chtc/staging/...` image URL and the `require_gpus = (DeviceName == ...)` attribute name.
 - One job = one (config, seed). Sweeps are generated as a list of configs + a queue statement.
+- **Implemented (M3):** `scripts/chtc/train.sub` (one job per seed, always `--resume`, output transferred
+  on exit *or eviction*, `RESUME=1` sends the run dir back in) and `scripts/chtc/eval.sub` (sweep + fall
+  collection; set `GPU_MODEL` for diagnosis falls). **VERIFY on first use:** `when_to_transfer_output =
+  ON_EXIT_OR_EVICT` in the container universe.
 
 ## JAX intervention design
 
@@ -86,6 +90,15 @@ The Windows RTX 4060 laptop is **not** used: JAX's CUDA builds are Linux-only an
   3. Replaying a recorded fall without intervention → fall at the same step.
 - Check across GPU types: a fall recorded on one CHTC GPU model must be replayed on the same model
   (or verify cross-device reproducibility). Record the GPU model in every results row.
+- **Same compiled program (found 2026-11-22, 06 Q25):** bitwise replay holds for re-running the *same*
+  jitted program. Two rollouts of the same dynamics compiled differently (one also computed a tracking
+  error inside its loop) diverged after a few dozen steps on CPU. Fall collection therefore measures,
+  saves States and replays with one compiled control step (`drdiag.analysis.replay.Stepper`) and the same
+  batch shape. The M2 checks still pass because their programs happen to agree; don't rely on that.
+- **Across processes (found 2026-11-24, 06 Q27):** a fall collected in one process must replay in another (collection and diagnosis are separate scripts). The first GPU diagnosis (`m3_friction_h15_s0`, Colab L4) reproduced only ~21% of falls at Δ = 0.25 s and ~1% at 1 s, because `m4_diagnose.py` did not set the deterministic-ops flag (its program differed from collection's). Every script that collects or replays falls now calls `drdiag.xla_flags.set_replay_flags()` first: deterministic ops **and** `--xla_gpu_autotune_level=0` (no timing-based kernel choice at compile time, which can differ between processes). States record the flags; diagnosis refuses a mismatch. CPU tests can't catch this (the flags only act on GPU).
+- **Training resume is not bitwise:** Brax restores normaliser/policy/value params only (fresh optimiser
+  state, env states, step counter). `scripts/train.py --resume` trains the remaining steps and records each
+  segment in `config.json["segments"]`; training needs no bitwise determinism, only evaluation and replay do.
 
 ## Logging and results
 

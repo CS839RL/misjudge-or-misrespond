@@ -190,3 +190,26 @@ def test_probe_layers_mlp_kind():
     shuf = table[(table.control == "shuffled") & (table.region == "all_in_range")].r2.item()
     assert real > 0.9 and shuf < 0.3
     assert preds["pred/h0"].notna().all()
+
+
+def test_nearly_dead_unit_does_not_blow_up_held_out_predictions():
+    """A unit that is ~constant in most episodes and fires in one must not dominate the probe."""
+    rng = np.random.default_rng(0)
+    episodes, rows = 40, 20
+    groups = np.repeat(np.arange(episodes), rows)
+    y = np.repeat(rng.uniform(0.1, 0.8, episodes), rows)
+    signal = y[:, None] + 0.05 * rng.normal(size=(len(y), 4))
+    dead = 1e-6 * rng.normal(size=(len(y), 1))
+    dead[groups == 7] = 0.5  # fires in one episode only
+    x = np.hstack([signal, dead, rng.normal(size=(len(y), 5))])
+    fit = probes.fit_probe(x, y, groups)
+    assert probes.r2(y, fit.oof) > 0.9
+    # Most units near-dead (the median std is tiny), a few of them firing in single episodes.
+    many_dead = 1e-6 * rng.normal(size=(len(y), 200))
+    for j in range(0, 200, 10):
+        many_dead[groups == j % episodes, j] = 0.5
+    fit = probes.fit_probe(np.hstack([signal, many_dead]), y, groups)
+    assert probes.r2(y, fit.oof) > 0.9
+    # A small but informative unit among normal-scale ones must still be usable.
+    fit = probes.fit_probe(np.hstack([0.01 * signal, rng.normal(size=(len(y), 20))]), y, groups)
+    assert probes.r2(y, fit.oof) > 0.9

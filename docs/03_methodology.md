@@ -21,6 +21,10 @@ For each property, a 1-D sampler over the training range with four regions:
 
 Example for friction *(pilot)*: train μ ∈ [0.2, 1.2], hole [0.45, 0.55], rare band chosen on the
 other side of the range (e.g. [0.9, 1.0]) or adjacent — decide in pilot; beyond: μ < 0.2.
+**Friction pilot v3 (2026-11-22, `configs/m3_friction_*.json`, 06 Q3):** train [0.14, 0.8], rare band
+[0.14, 0.18] (ρ = 0.05), hole [0.22, 0.4]; beyond = μ < 0.14 (and 1.0 as a check). v2 (train [0.2, 0.8],
+rare [0.2, 0.25], hole [0.32, 0.4]) gave no excess hole falls (1%, same as common) and a weak rare band
+(3.6%); v3 puts the rare band where the fall rate rises fastest and widens the hole.
 Goal: falls in rare/hole/beyond frequent enough to study (tens–hundreds per policy) but not
 universal.
 
@@ -228,6 +232,15 @@ control per fall (Q13), which teacher decides recoverability in the hole (Q14), 
 combinations the table doesn't cover (Q15).
 
 Output: one row per (fall, Δ) with all outcomes, readings, distances, labels.
+
+**Implemented so far (2026-11-23, `drdiag.analysis.diagnose`, `scripts/m4_diagnose.py`):** steps 0, 1, 3, 5 and the Q13 random control, at every layer (so L* can be chosen afterwards). Each saved State file (one batch, one Δ) is replayed as a whole batch — replays are only bitwise with the recorded batch shape — under: unpatched; Variant A per layer; K = 5 matched random directions per layer; clamp (beyond only). All through one compiled step with per-layer patch slots (06 Q25). A replay runs Δ + 2 s; surviving that is a save. Recorded per (fall, Δ, condition): fell, fall index, time gained, every layer's probe reading (mean while up; over the Δ window), Mahalanobis distance per layer (Ledoit–Wolf on the probe run's in-range activations; p99 of the training rows stored for the OOD flag). `diagnose.label(outcomes, layer)` gives provisional labels (06 Q13, Q15). Not yet: teacher (step 2, 06 Q14), Variant B (step 4) and whole-layer (step 6) — the slots support both (B: target = the donor's reading each step; whole-layer: donor activation); they need donor episodes (06 Q19).
+
+**Implemented (M3) — the inputs:** `drdiag.analysis.evaluate` (`scripts/m3_eval.py`) rolls out the run at
+each value of its grid (deterministic action, random commands by default, one episode per env, 20 s),
+writes `episodes.parquet` (one row per episode) and, for every fall and Δ, saves the State Δ before the
+fall (whole batch, `states/b<batch>_d<Δ ms>.pkl`) plus a `falls.parquet` row. Each saved fall is replayed
+once, unpatched, at collection time: `replay_reproduced` must be True (step 0 above). Collection and
+replay use the same compiled step (`replay.Stepper`, 06 Q25) and the same batch shape.
 
 **RMA ground truth:** for RMA falls, replace ẑ with e(θ_true) every step → GT label (survive =
 misjudgment). Also run Variant A on the RMA policy (probe at the ẑ layer or the first base-policy

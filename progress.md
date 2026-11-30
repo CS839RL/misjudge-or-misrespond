@@ -11,11 +11,11 @@ Legend: `[ ]` todo · `[~]` in progress / partially verified · `[x]` done · `[
 
 ## Admin / team
 
-- [x] Private Git remote created: github.com/fluorspar20/misjudge-or-misrespond — 2026-11-14; teammates added as collaborators 2026-11-15
+- [x] Private Git remote created — 2026-11-14; teammates added 2026-11-15; moved to **github.com/CS839RL/misjudge-or-misrespond** (2026-11-22). Work happens on branches (`<name>/<topic>`)
 - [ ] Colab: `GITHUB_TOKEN` secret set up (read-only, fine-grained)
 - [~] CHTC account with GPU Lab access (`+WantGPULab`) for each member who runs jobs — Amogh has access (2026-11-15)
 - [ ] Pick the CHTC GPU model used for all fall collection + replay (`condor_status -compact -constraint 'TotalGpus > 0'`)
-- [ ] Property ownership decided (06 Q1)
+- [x] Property ownership decided (06 Q1): Amogh — friction, Himil — payload, Shivam — motor strength (2026-11-22)
 - [ ] Proposal PDF revised: §3.4, §3.5, §4 H4, §5, §6 (02 "Proposal edits"), τ_probe / τ_agree (06 Q4), H3 rationale (06 Q9)
 
 ## M0 — Environment setup
@@ -71,28 +71,39 @@ fall termination fires on base contact. → **Done 2026-11-15** (fall = calibrat
 
 ## M3 — Train pilot policies and collect falls
 
-- [ ] Training resumable from checkpoint (CHTC 12 h / 24 h limits)
-- [ ] MLP-H, H = 15, friction, 2–3 seeds
-- [ ] MLP-H, H = 1 (control), 2–3 seeds
-- [ ] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3)
-- [ ] Evaluation sweep over the μ grid → `episodes` parquet table
-- [ ] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table
-- [ ] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule still 0 false positives on walking robots
+Friction pilot (Amogh; branch `amogh/m3-friction`). Payload has its own track (Himil, see the Payload section).
+
+- [x] Training resumable from checkpoint (CHTC 12 h / 24 h limits) — `scripts/train.py --resume`, per-segment checkpoint dirs, segments recorded in `config.json`; resume from an earlier checkpoint tested on CPU (not bitwise equal to an uninterrupted run: Brax restores params only) — 2026-11-22
+- [x] Pilot configs `configs/m3_friction_h15.json` (2B steps after s0, 06 Q23, Q26) and `configs/m3_friction_h1.json` (200M); first-guess ranges train [0.2, 0.8], rare [0.2, 0.25], hole [0.32, 0.4] (03 §1, 06 Q3) — 2026-11-22
+- [x] CHTC job files `scripts/chtc/train.sub` (seeds 0–2, auto-resume) and `eval.sub`; Colab route `notebooks/02_m3_friction.ipynb` — 2026-11-22 (not yet run)
+- [x] MLP-H, H = 15, friction, 3 seeds — 2.03–2.06B steps, reward 26–28 (s0 resumed off a plateau; s1, s2 straight through; 06 Q26), Colab A100 — 2026-11-23
+- [x] MLP-H, H = 1 (control), 3 seeds — 213M steps, reward 26.3–26.4, Colab A100 — 2026-11-23
+- [ ] H = 1 at the H = 15 budget (`configs/m3_friction_h1_2b.json`, 1 seed): is H = 15's extra low-μ brittleness from history or from longer training? (06 Q3)
+- [x] Region ranges tuned; chosen values recorded in 03 §1 (06 Q3) — v3: rare 15.6% (H = 15) / 4.5% (H = 1) vs common 1.2% / 0.5%; beyond 76% / 61%; hole 1.0% / 0.4% — no hole effect for friction (decided, reported as a result) — 2026-11-23
+- [x] Evaluation sweep over the μ grid → `episodes` parquet table — `drdiag.analysis.evaluate`, `scripts/m3_eval.py`; tested on CPU (`tests/test_evaluate.py`) — 2026-11-22
+- [x] Per-fall saved states at Δ ∈ {0.25, 0.5, 1.0} s → `falls` table, each replayed once at collection (`replay_reproduced`; INVALID must be 0) — CPU, 2026-11-22
+- [x] Evaluation + fall collection of the pilot policies on one GPU model (Colab NVIDIA A100-SXM4-40GB; replays must use the same model) — 6 runs, 7165 fall States, 0 INVALID — 2026-11-23
+- [ ] Dedicated hole sweep for a small hole fall set (~10k episodes over 0.24–0.39 per run, ~20 min each) — replaces "≥ 50 hole falls" for friction
+- [x] Re-run `scripts/m1_env_checks.py` on the pilot policies: fall rule 0 false positives and slip monotonic in all 6 runs — 2026-11-23
 
 **Done when:** fall-rate vs μ curve shows elevated falls in rare/hole/beyond and low falls in common;
 ≥ 50 falls collected in each of hole and beyond.
+(Friction, 2026-11-23: rare and beyond met with 232 / 2636 falls; the hole shows no excess for either architecture — a
+result, not a tuning failure — so hole falls come from the dedicated sweep.)
 
 ## M4 — Probes, patching, first diagnosis
 
-- [ ] Activation recording → dataset (split by episode/seed)
-- [ ] Per-layer ridge probes + controls (random-init net, shuffled labels); R² per region
-- [ ] Probe weights converted to raw activation units; test: probe reads θ_true after Variant A patch
+- [x] Activation recording → dataset (split by episode/seed) — Himil, `drdiag.analysis.record` (property-agnostic, works for friction) — 2026-11-20
+- [x] Per-layer ridge probes + controls (random-init net, shuffled labels); R² per region — Himil, `drdiag.analysis.probes`, `scripts/probe_run.py` — 2026-11-20
+- [ ] Probes on the six friction pilots (Colab, `notebooks/03_m4_friction.ipynb`)
+- [x] Probe weights converted to raw activation units; test: probe reads θ_true after Variant A patch — `probes.fit_probe`; `tests/test_diagnose.py` — 2026-11-23
 - [ ] Gait-phase signal from foot contacts (06 Q19); gait metrics
 - [ ] Targeted vs random-direction patching on common-region pairs → decisive layer (or the curve)
 - [ ] R3 check: probe at l+1 reads the patched value
 - [ ] Decide Q13 (random-direction control per fall), Q14 (recoverability teacher), Q15 (extra labels)
 - [ ] Recoverability teacher (privileged policy) trained
-- [ ] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp
+- [~] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp — done: determinism check, Variant A, matched random directions (Q13), clamp, OOD distance, at every layer, one compiled program (06 Q25), provisional labels (`drdiag.analysis.diagnose`, `scripts/m4_diagnose.py`); CPU end-to-end. Remaining: teacher, Variant B, whole-layer — 2026-11-23
+- [ ] Re-collect the friction falls with the patch-slot Stepper (stepper `slots-v1`; old States are refused) + hole sweep
 - [ ] First label table for hole and beyond falls with all recorded fields
 
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
@@ -117,6 +128,33 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-11-24** — First GPU diagnosis (`m3_friction_h15_s0`, Colab L4): unpatched replays did not reproduce (21% at
+  Δ 0.25 s, ~1% at 1 s) — `m4_diagnose.py` lacked the deterministic flag. All collect/replay scripts now set the same
+  flags (deterministic ops + no autotuning, `drdiag.xla_flags`), recorded in States and checked. h1 probe blew up
+  (R² −6897) from near-dead units; standardization floored. Re-collect + re-run needed (06 Q27).
+- **2026-11-23** — M4 friction (`amogh/m4-friction`, merged with `himil/patching`): per-fall diagnosis — unpatched
+  check, Variant A, matched random directions, clamp, OOD distance, every layer — through one compiled step with patch
+  slots on every layer (06 Q25); provisional labels. Falls must be re-collected once with the new step. Himil's
+  `test_run_patching_untrained_policy` fails on his branch too (read 6.006 vs target 6.0 at atol 1e-3).
+- **2026-11-23** — All six friction pilots done (H = 15 and H = 1, 3 seeds each, Colab A100): 0 INVALID over 7165
+  fall States. H = 15 falls 3.5× more in the rare band (15.6% vs 4.5%) and more beyond (76% vs 61%), tracks better
+  at high μ; no hole effect for either (decided: report it). Control queued: H = 1 at 2B (06 Q3).
+- **2026-11-22** — `m3_friction_h15_s0` final (2.06B, reward ≈ 27): tracks better than H = 1 on high μ but
+  falls more at low μ (rare 11.2% vs 4.4%, beyond 75% vs 59%); hole 0.6%, again no excess. 1289/1289 fall
+  replays reproduced on the A100 (06 Q3).
+- **2026-11-22** — `m3_friction_h15_s0` at 1B steps is undertrained (reward 19.7 vs 26.4 for H = 1;
+  tracking error 0.44 vs 0.14 m/s; common-region falls 1–6%). Resumed: walking from ~1.2B (25–27); H = 15 budget
+  set to 2B for all seeds; resume can change the budget (`stock.check_resume_cfg`); re-running an evaluation clears the old one (06 Q26).
+- **2026-11-22** — Ranges v3 on `m3_friction_h1_s0`: rare band 4.4% vs common 0.2%, beyond 34–100%, hole 0.5%
+  (no excess again; a property of friction for H = 1). v3 kept; remaining pilot runs started.
+- **2026-11-22** — First friction pilot (`m3_friction_h1_s0`, ranges v2, Colab A100): walks (reward 26.3 in
+  14 min), fall rule 0 false positives, falls 100/80/14% at μ 0.05/0.1/0.15, rare band 3.6%, hole 1% (no
+  excess over common). Ranges v3 (06 Q3); fixed region labels at range edges (float32 0.8 counted as beyond).
+- **2026-11-22** — Repo moved to CS839RL; ownership: Amogh friction, Himil payload, Shivam motor strength.
+  M3 friction code on `amogh/m3-friction`: resumable training, pilot configs (H = 15 at 1B steps after
+  Himil's Q23 finding), evaluation sweep + fall collection with replay check, CHTC train/eval jobs, Colab
+  notebook. Found that two differently compiled rollouts of the same dynamics diverge on CPU, so fall
+  collection and replay share one compiled step (docs/04 §Determinism, 06 Q25).
 - **2026-11-15** — M2 determinism checks all pass on a Colab A100 (M0 policy and random-init H = 15).
   Remaining M2: CHTC container + the same checks on the chosen CHTC GPU model.
 - **2026-11-15** — M2 started. MLP-H policy network with activations + interventions, bit-identical to

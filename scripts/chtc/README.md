@@ -11,6 +11,8 @@ each job ships the project code (a committed snapshot) alongside it.
 | `package_code.sh` | Packs the committed `src/`, `scripts/`, `configs/` + commit hash into `drdiag_code.tar.gz` |
 | `run.sh` | Job wrapper: unpacks the code, logs the GPU, runs a script |
 | `m2_determinism.sub` | The M2 determinism checks on one GPU |
+| `train.sub` | Train a config for seeds 0–2, one GPU job each; resumable |
+| `eval.sub` | Evaluation sweep + fall collection for one trained run |
 
 Replace `<netid>` below with your NetID. CHTC's own guides (GPU jobs, Apptainer, `/staging`) are the
 reference if anything here disagrees with them.
@@ -20,7 +22,7 @@ reference if anything here disagrees with them.
 On the submit node:
 
 ```bash
-git clone https://github.com/fluorspar20/misjudge-or-misrespond.git
+git clone https://github.com/CS839RL/misjudge-or-misrespond.git
 cd misjudge-or-misrespond/scripts/chtc
 condor_submit -i build.sub
 ```
@@ -67,6 +69,34 @@ condor_submit scripts/chtc/m2_determinism.sub RUN=m0_stock_go1
 Watch with `condor_q`. Each job takes ~15–25 min, mostly compilation. Results land in `out/*.json`;
 the GPU, driver and any errors are in `logs/m2_<cluster>.{out,err}`. `all_ok: true` in the JSON means
 every check passed.
+
+## Train (M3)
+
+Set `NETID` in `scripts/chtc/train.sub`, then from the repo root:
+
+```bash
+git pull                                   # the branch / commit you want to run
+scripts/chtc/package_code.sh               # refuses uncommitted changes
+mkdir -p logs out
+condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h1      # 3 jobs: seeds 0, 1, 2 (~1 h each)
+condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h15     # 3 jobs, 1B steps (a few hours each)
+```
+
+Runs come back as `out/<config>_s<seed>/`. Follow training with `tail -n 3 out/<run>/progress.jsonl` once a
+job has been evicted or finished (output only comes back then), or `tail logs/train_<run>_*.out`
+while it runs. If a job dies or is evicted, resubmit with `RESUME=1`: the run dir is sent back in and
+training continues from its newest checkpoint (to resume only some seeds, edit the `queue` line).
+
+## Evaluate + collect falls (M3)
+
+```bash
+condor_submit scripts/chtc/eval.sub RUN=m3_friction_h1_s0
+```
+
+Results come back as `out/<run>_eval/`: `summary.json` (fall rate per friction value and region, INVALID
+count), `episodes.parquet`, `falls.parquet`, `states/`. The job exits with code 1 if any saved fall did
+not replay. For falls that will be diagnosed, set `GPU_MODEL` first, so every fall is collected and later
+replayed on the same GPU model.
 
 ## When dependencies change
 

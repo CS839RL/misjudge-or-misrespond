@@ -28,7 +28,7 @@ so `git` and network access are needed once per environment.
 2. Clone and install (uv fetches Python 3.12 itself if needed):
 
    ```bash
-   git clone https://github.com/fluorspar20/misjudge-or-misrespond.git
+   git clone https://github.com/CS839RL/misjudge-or-misrespond.git
    cd misjudge-or-misrespond
    uv sync --extra dev
    ```
@@ -58,6 +58,8 @@ Colab secret named `GITHUB_TOKEN` (key icon in the left sidebar), with notebook 
 the stock policy (saving to Google Drive) and renders a video.
 [`notebooks/01_m2_determinism.ipynb`](notebooks/01_m2_determinism.ipynb) runs the M2 determinism
 checks on the GPU with that policy.
+[`notebooks/02_m3_friction.ipynb`](notebooks/02_m3_friction.ipynb) trains a friction pilot policy (resumes after a
+disconnect), runs the evaluation sweep and plots fall rate vs friction.
 
 ### CHTC
 
@@ -91,6 +93,14 @@ uv run python scripts/m0_eval_stock.py --run_dir runs/tiny
 # Slip vs friction and fall-rule calibration for a trained policy -> <run_dir>/m1_env_checks.json
 uv run python scripts/m1_env_checks.py --run_dir runs/m0_stock_go1
 
+# Train any config (seed override, resumable; --tiny = CPU plumbing check)
+uv run python scripts/train.py --config configs/m3_friction_h1.json --seed 0 --run_dir runs/m3_friction_h1_s0
+uv run python scripts/train.py --config configs/m3_friction_h1.json --seed 0 --run_dir runs/m3_friction_h1_s0 --resume
+
+# Evaluation sweep + fall collection -> <run_dir>/eval/{episodes,falls}.parquet, states/, summary.json
+uv run python scripts/m3_eval.py --run_dir runs/m3_friction_h1_s0
+uv run python scripts/m3_eval.py --run_dir runs/tiny --values 0.05 0.3 --episodes_per_value 4 --seconds 3  # CPU, ~1 min
+
 # M2 determinism checks (replay twice, no-op intervention, save/load, fall replay) -> JSON; GPU for real
 uv run python scripts/m2_determinism.py --run_dir runs/m0_stock_go1
 uv run python scripts/m2_determinism.py --config configs/m1_friction_h15.json --envs_per_mu 2 --seconds 2  # CPU, ~2 min
@@ -108,6 +118,10 @@ uv run python scripts/probe_run.py --run_dir runs/payload_h1_s0 --reuse --probe 
 
 # Patching (H2, step 1): set the probe reading at each layer, compare with random directions
 uv run python scripts/patch_run.py --run_dir runs/payload_h1_s0     # -> runs/payload_h1_s0/patch/
+
+# Per-fall diagnosis (needs eval/ falls from this code version and probe/probes.npz) -> <run_dir>/diagnose/
+uv run python scripts/m4_diagnose.py --run_dir runs/m3_friction_h15_s0
+uv run python scripts/m4_diagnose.py --run_dir runs/tiny --n_random 3 --extra_s 1  # CPU smoke
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an

@@ -9,6 +9,8 @@ export PYTHONPATH="$PWD/src"
 export DRDIAG_GIT_COMMIT="$(cat COMMIT)"
 export HOME="$PWD"                      # the container's home is not writable (JAX / warp caches)
 mkdir -p out
+# A run dir sent back in for resuming arrives at the top level; put it where the job expects it.
+if [ -n "${DRDIAG_RESTORE:-}" ] && [ -d "$DRDIAG_RESTORE" ]; then mv "$DRDIAG_RESTORE" out/; fi
 
 echo "commit $DRDIAG_GIT_COMMIT  host $(hostname)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv || true
