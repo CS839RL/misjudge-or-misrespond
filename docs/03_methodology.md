@@ -171,6 +171,22 @@ phase matching; a dose-response over T is direct evidence of use. The donor/reci
 step 2. Reason: for payload the gait gap between donors is small (2–3 cm trunk height between 2 and
 13 kg), so a phase-matched fraction-of-gap metric on one pair would be noisy.
 
+**Revised after the first payload run (2026-11-30):**
+- *Action effect is the primary measure.* The patch changes the policy's belief, not the real
+  property. For payload, a policy that acts on the belief over- or under-compensates for a load it
+  does not carry, so its gait can move *away* from a truly heavier robot's (first run, H = 15, `input`
+  and `h0`: action effect +0.07…+0.69 toward the reference, gait effect −0.16…−1.66, random controls
+  ≈ 0 on both). Gait is reported as the physical consequence.
+- *Pooled effect with a bootstrap interval* (`patching.pooled_effects`): Σ⟨Δpatch, Δref⟩ / Σ‖Δref‖²
+  over all (recipient, target) pairs, 95% interval resampling robots. Per-target fractions divide by
+  ‖Δref‖², which explodes for targets close to the recipient.
+- *Second direction: mean difference* β (per-unit slope of the layer on the property over the probing
+  dataset), patched by (T − r)·β with r the probe reading, with its own matched random controls.
+  Probe directions are the best readout but can lean on suppressor units the network does not act
+  through; β follows how the layer actually moves with the property, but also carries correlated
+  consequences (e.g. sag). Both are compared; the better one at the decisive layer is the one the
+  diagnosis uses. `scripts/patch_run.py` prints cos(w, β) per layer.
+
 
 - Choose donor/recipient pairs (θ_d, θ_r) both in the common region with a **large gait gap**
   (e.g., μ = 0.3 vs 1.0); identical seeds, command, initial state.
