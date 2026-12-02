@@ -27,7 +27,7 @@ from pathlib import Path  # noqa: E402
 
 import pandas as pd  # noqa: E402
 
-from drdiag.analysis import diagnose, probes  # noqa: E402
+from drdiag.analysis import diagnose, patching, probes, record  # noqa: E402
 from drdiag.train import stock  # noqa: E402
 
 
@@ -44,6 +44,8 @@ def main() -> None:
     p.add_argument("--regions", default="rare,hole,beyond,common")
     p.add_argument("--max_random_saves", type=int, default=1, help="Q13: A is a save only if ≤ this many random directions save")
     p.add_argument("--no_ood", action="store_true", help="skip the Mahalanobis distance")
+    p.add_argument("--direction", choices=["probe", "meandiff"], default="probe",
+                   help="patch direction: probe (Variant A, w/‖w‖) or meandiff (β from <probe_dir>/activations.npz)")
     p.add_argument("--allow_other_device", action="store_true", help="CPU tests only: replay on another device kind")
     args = p.parse_args()
 
@@ -57,8 +59,14 @@ def main() -> None:
     settings = diagnose.Settings(
         layers=tuple(args.layers.split(",")), n_random=args.n_random, extra_s=args.extra_s,
         deltas_s=tuple(float(d) for d in args.deltas_s.split(",")) if args.deltas_s else None,
-        regions=tuple(args.regions.split(",")),
+        regions=tuple(args.regions.split(",")), direction=args.direction,
     )
+    meandiff = None
+    if args.direction == "meandiff":
+        ds = record.ActivationDataset.load(probe_dir / "activations.npz")
+        keep = ds.meta["region"].to_numpy() != "beyond"
+        meandiff = {l: patching.mean_difference_direction(ds.acts[l][keep], ds.meta["value"].to_numpy()[keep])
+                    for l in settings.layers}
     ood = None
     if not args.no_ood:
         acts = probe_dir / "activations.npz"
@@ -69,7 +77,7 @@ def main() -> None:
 
     t0 = time.monotonic()
     outcomes = diagnose.diagnose(env, networks, params, record, eval_dir, probes_by_layer, settings, ood,
-                                 allow_other_device=args.allow_other_device)
+                                 allow_other_device=args.allow_other_device, meandiff=meandiff)
     outcomes.to_parquet(out / "outcomes.parquet", index=False)
     labels = pd.concat([diagnose.label(outcomes, l, args.max_random_saves) for l in settings.layers], ignore_index=True)
     labels.to_parquet(out / "labels.parquet", index=False)
