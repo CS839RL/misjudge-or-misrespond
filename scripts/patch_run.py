@@ -8,9 +8,14 @@ Then:                           python scripts/patch_run.py --run_dir runs/paylo
 
 Defaults come from the run's training range: recipients at 20% and 53% of the range, targets at six
 evenly spaced values across it, layers input/h0/h1/h2, two directions (the probe direction and the
-mean-difference direction, each with 5 matched-size random controls), 32 envs per condition, 8 s,
+mean-difference direction, each with 20 matched-size random controls), 32 envs per condition, 8 s,
 fixed forward command 1 m/s. The mean-difference direction is computed from the probing dataset
 (<probe_dir>/activations.npz), so run probe_run.py without --no_save_acts first.
+
+Each patch also records the Mahalanobis distance of the patched layer from training-like
+activations (Ledoit-Wolf, fitted on the probing dataset), so a "win" can be told apart from an
+extreme push. The summary reports the specific effect (effect minus the random controls' mean), a
+rank test against the random controls (p_random) and whether the direction beats every control.
 
 The headline is the ACTION effect pooled over targets, with a 95% bootstrap interval: the patch
 changes what the policy believes, not the real property, so for payload the gait can move away from
@@ -30,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from drdiag.analysis import patching, probes, record
+from drdiag.analysis import diagnose, patching, probes, record
 from drdiag.train import stock
 
 
@@ -46,7 +51,9 @@ def main() -> None:
     p.add_argument("--layers", default="input,h0,h1,h2")
     p.add_argument("--recipients", help="true property values held fixed (comma-separated)")
     p.add_argument("--targets", help="probe readings to set (comma-separated)")
-    p.add_argument("--n_random", type=int, default=5)
+    p.add_argument("--n_random", type=int, default=20)
+    p.add_argument("--max_envs", type=int, default=6144, help="envs per rollout batch (lower on small GPUs)")
+    p.add_argument("--no_ood", action="store_true", help="skip the Mahalanobis distance")
     p.add_argument("--envs", type=int, default=32)
     p.add_argument("--seconds", type=float, default=8.0)
     p.add_argument("--settle", type=float, default=1.0)
@@ -77,13 +84,22 @@ def main() -> None:
     grid = patching.PatchGrid(
         layers=layers, recipients=recipients, targets=targets, n_random=args.n_random,
         envs=args.envs, seconds=args.seconds, settle_s=args.settle, commands=args.commands, vx=args.vx,
-        seed=args.seed, directions=directions,
+        seed=args.seed, directions=directions, max_envs=args.max_envs,
     )
     print(f"recipients {recipients}  targets {targets}  layers {layers}  directions {directions}")
 
-    meandiff = None
+    meandiff, ood_params, ds = None, None, None
+    acts_path = probe_dir / "activations.npz"
+    if "meandiff" in directions or not args.no_ood:
+        if not acts_path.exists():
+            raise SystemExit(f"no {acts_path}: re-run probe_run.py without --no_save_acts (or pass --no_ood "
+                             "and --directions probe)")
+        ds = record.ActivationDataset.load(acts_path)
+    if not args.no_ood:
+        ood = diagnose.OODScorer.from_dataset(acts_path, layers)
+        ood_params = ood.params
+        print("unpatched p99 Mahalanobis (probing data): " + "  ".join(f"{l} {v:.1f}" for l, v in ood.p99.items()))
     if "meandiff" in directions:
-        ds = record.ActivationDataset.load(probe_dir / "activations.npz")
         in_range = ds.meta["region"].to_numpy() != "beyond"
         meandiff = {l: patching.mean_difference_direction(ds.acts[l][in_range], ds.meta["value"].to_numpy()[in_range])
                     for l in layers}
@@ -93,18 +109,21 @@ def main() -> None:
             for l, b in meandiff.items()))
 
     t0 = time.monotonic()
-    eps = patching.run_patching(networks, params, run_cfg, env, probes_by_layer, grid, meandiff=meandiff)
+    eps = patching.run_patching(networks, params, run_cfg, env, probes_by_layer, grid, meandiff=meandiff,
+                                ood_params=ood_params)
     eps.to_parquet(out / "patch_episodes.parquet")
     eff = patching.effects(eps)
     eff.to_csv(out / "patch_effects.csv", index=False)
     pooled = patching.pooled_effects(eps, n_boot=args.n_boot, seed=args.seed)
     pooled.to_csv(out / "patch_pooled.csv", index=False)
-    summ = patching.summarize(pooled)
+    summ = patching.summarize(pooled, eps)
     summ.to_csv(out / "patch_summary.csv", index=False)
     print(f"{len(eps)} episodes ({time.monotonic() - t0:.0f} s)\n")
 
     print("Pooled effect: fraction of the way to a robot that really has the target value (1 = all the way),")
-    print("95% interval over robots; random = the direction's matched-size random controls (mean, largest |.|).")
+    print("95% interval over robots; random = the direction's matched-size random controls (mean, largest |.|);")
+    print("specific = effect - random mean; p_random = rank against the controls; beats_all = above every |control|;")
+    print("mahal = median Mahalanobis distance of the patched layer (direction / random / unpatched).")
     print("ACTION effect is the primary measure; GAIT can move the other way when the policy acts on a belief.\n")
     view = summ.copy()
     view["interval"] = view.apply(lambda r: f"[{r.lo:+.2f}, {r.hi:+.2f}]", axis=1)
@@ -112,7 +131,10 @@ def main() -> None:
         v = view[view.measure == measure].set_index(["layer", "direction"]).reindex(
             [(l, d) for l in layers for d in directions if (l, d) in set(zip(view.layer, view.direction))])
         print(f"{measure.upper()} effect")
-        print(v[["effect", "interval", "random_mean", "random_absmax"]].round(2).to_string())
+        cols = ["effect", "interval", "specific", "random_mean", "random_absmax", "p_random", "beats_all"]
+        if measure == "action" and "mahal_dir" in v.columns:
+            cols += ["mahal_dir", "mahal_random", "mahal_unpatched"]
+        print(v[cols].round(2).to_string())
         print()
     for kind in directions:
         reads = eff[eff.kind == kind]
