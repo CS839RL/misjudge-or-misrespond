@@ -94,10 +94,13 @@ def random_units(d: int, k: int, seed: int) -> np.ndarray:
     return u / np.linalg.norm(u, axis=1, keepdims=True)
 
 
-def _make_rollout(venv, policy, probes_by_layer: dict[str, Probe], num_steps: int):
+def _make_rollout(venv, policy, probes_by_layer: dict[str, Probe], num_steps: int, ood_params: dict | None = None):
+    """ood_params: layer -> (mean, precision) (diagnose.OODScorer.params); records the Mahalanobis
+    distance of each such layer's activation (after any patch) from training-like activations."""
     base = venv.env.unwrapped
     feet = jp.asarray(base._feet_site_id)  # pylint: disable=protected-access
     readers = {k: (jp.asarray(p.w, jp.float32), jp.float32(p.b)) for k, p in probes_by_layer.items()}
+    ood_params = dict(ood_params or {})
 
     @jax.jit
     def rollout(state, intervention):
@@ -105,6 +108,10 @@ def _make_rollout(venv, policy, probes_by_layer: dict[str, Probe], num_steps: in
             s, fallen = carry
             action, extras = policy(s.obs, jax.random.PRNGKey(0), intervention)
             readings = jp.stack([extras["activations"][k] @ w + b for k, (w, b) in readers.items()], axis=-1)
+            mahal = {}
+            for k, (m, prec) in ood_params.items():
+                x = extras["activations"][k] - m
+                mahal[k] = jp.sqrt(jp.maximum(jp.sum((x @ prec) * x, axis=-1), 0.0))
             prev_contact = s.info["last_contact"]
             s = venv.step(s, action)
             d = s.data
@@ -119,6 +126,7 @@ def _make_rollout(venv, policy, probes_by_layer: dict[str, Probe], num_steps: in
                 "qpos": d.qpos[:, 7:19],
                 "action": action,
                 "readings": readings,
+                "mahal": mahal,
             }
             return (s, fallen | s.done.astype(bool)), rec
 
@@ -156,6 +164,8 @@ def episode_features(recs: dict, fallen: np.ndarray, dt: float, settle_s: float,
         out[f"a{i}"] = mean_t(recs["action"][..., i])
     for i, layer in enumerate(reading_layers):
         out[f"read/{layer}"] = mean_t(recs["readings"][..., i])
+    for layer, v in recs.get("mahal", {}).items():
+        out[f"mahal/{layer}"] = mean_t(v)
     df = pd.DataFrame(out)
     df.loc[n_alive == 0, list(GAIT_FEATURES)] = np.nan
     return df
@@ -166,7 +176,8 @@ class PatchGrid:
     layers: tuple[str, ...] = ("input", "h0", "h1", "h2")
     recipients: tuple[float, ...] = (3.0, 8.0)
     targets: tuple[float, ...] = (0.0, 3.0, 6.0, 9.0, 12.0, 15.0)
-    n_random: int = 5
+    n_random: int = 20
+    max_envs: int = 6144  # envs per rollout batch (conditions are split into chunks of at most this)
     envs: int = 32
     seconds: float = 8.0
     settle_s: float = 1.0
@@ -179,9 +190,11 @@ class PatchGrid:
 def run_patching(
     networks, params, run_cfg: dict, env, probes_by_layer: dict[str, Probe], grid: PatchGrid,
     meandiff: dict[str, np.ndarray] | None = None,
+    ood_params: dict | None = None,
 ) -> pd.DataFrame:
     """All conditions; one row per env episode with its condition and features.
-    meandiff: layer -> β (needed when grid.directions includes "meandiff")."""
+    meandiff: layer -> β (needed when grid.directions includes "meandiff").
+    ood_params: layer -> (mean, precision) for the Mahalanobis distance (diagnose.OODScorer.params)."""
     if "meandiff" in grid.directions and (meandiff is None or set(grid.layers) - set(meandiff)):
         raise ValueError("meandiff directions need β for every patched layer")
     prop = record.property_eval(run_cfg, env)
@@ -191,7 +204,7 @@ def run_patching(
         raise ValueError(f"no probe for layers {sorted(missing)}")
     reading_layers = tuple(l for l in networks.policy_network.layers if l in probes_by_layer)
     num_steps = int(round(grid.seconds / env.dt))
-    rollout = _make_rollout(prop.venv, policy, {l: probes_by_layer[l] for l in reading_layers}, num_steps)
+    rollout = _make_rollout(prop.venv, policy, {l: probes_by_layer[l] for l in reading_layers}, num_steps, ood_params)
     reset_at = jax.jit(prop.venv.reset_at)
     env_keys = jax.random.split(jax.random.PRNGKey(grid.seed), grid.envs)  # shared by every condition
 
@@ -238,18 +251,21 @@ def run_patching(
             dirs.append(("meandiff", -1, beta / s, s))
             dirs += [("random_md", k, rand[k], s) for k in range(grid.n_random)]
         conds = [(th, t, j) for th in grid.recipients for t in grid.targets for j in range(len(dirs))]
-        payloads = np.repeat([c[0] for c in conds], grid.envs).astype(np.float64)
-        targets = np.repeat([c[1] for c in conds], grid.envs)
-        js = np.repeat([c[2] for c in conds], grid.envs)
-        u = np.stack([dirs[j][2] for j in js])
-        scale = np.array([dirs[j][3] for j in js])
-        df = run(payloads, shift_intervention(layer, probe, targets, u, np.ones(len(payloads)), scale))
-        df["layer"] = layer
-        df["kind"] = [dirs[j][0] for j in js]
-        df["k"] = [dirs[j][1] for j in js]
-        df["recipient"], df["target"] = payloads, targets
-        df["env"] = np.tile(env_idx, len(conds))
-        frames.append(df)
+        per_chunk = max(1, grid.max_envs // grid.envs)
+        for c0 in range(0, len(conds), per_chunk):
+            chunk = conds[c0 : c0 + per_chunk]
+            payloads = np.repeat([c[0] for c in chunk], grid.envs).astype(np.float64)
+            targets = np.repeat([c[1] for c in chunk], grid.envs)
+            js = np.repeat([c[2] for c in chunk], grid.envs)
+            u = np.stack([dirs[j][2] for j in js])
+            scale = np.array([dirs[j][3] for j in js])
+            df = run(payloads, shift_intervention(layer, probe, targets, u, np.ones(len(payloads)), scale))
+            df["layer"] = layer
+            df["kind"] = [dirs[j][0] for j in js]
+            df["k"] = [dirs[j][1] for j in js]
+            df["recipient"], df["target"] = payloads, targets
+            df["env"] = np.tile(env_idx, len(chunk))
+            frames.append(df)
 
     out = pd.concat(frames, ignore_index=True)
     out["property"] = prop.name
@@ -305,10 +321,12 @@ def _pooled(delta_p: list, delta_r: list) -> float:
     return num / den if den > 0 else float("nan")
 
 
-def pooled_effects(episodes: pd.DataFrame, n_boot: int = 200, seed: int = 0) -> pd.DataFrame:
+def pooled_effects(episodes: pd.DataFrame, n_boot: int = 200, seed: int = 0,
+                   boot_kinds: tuple[str, ...] = ("probe", "meandiff")) -> pd.DataFrame:
     """One row per (layer, kind, k, measure): effect pooled over every (recipient, target) pair with
     target != recipient, Σ⟨Δpatch, Δref⟩ / Σ‖Δref‖², and a 95% bootstrap interval that resamples
-    robots (env index, shared by all conditions, so pairing is kept). measure: "action" or "gait"."""
+    robots (env index, shared by all conditions, so pairing is kept). measure: "action" or "gait".
+    Intervals only for `boot_kinds` (the random controls are compared as a set, not one by one)."""
     action_cols = [c for c in episodes.columns if c.startswith("a") and c[1:].isdigit()]
     gait_cols = list(GAIT_FEATURES)
     ref = episodes[episodes.kind == "none"]
@@ -334,7 +352,7 @@ def pooled_effects(episodes: pd.DataFrame, n_boot: int = 200, seed: int = 0) -> 
             for (th, t), c in g.groupby(["recipient", "target"]):
                 pairs.append((table(c, cols, sc), ref_tabs[measure][th], ref_tabs[measure][t]))
             vals = []
-            for idx in boots:
+            for idx in (boots if kind in boot_kinds else boots[:1]):
                 dp, dr = [], []
                 for p, b, r in pairs:
                     ok = ~(np.isnan(p[idx]).any(1) | np.isnan(b[idx]).any(1) | np.isnan(r[idx]).any(1))
@@ -342,24 +360,41 @@ def pooled_effects(episodes: pd.DataFrame, n_boot: int = 200, seed: int = 0) -> 
                         dp.append((p[idx][ok] - b[idx][ok]).mean(0))
                         dr.append((r[idx][ok] - b[idx][ok]).mean(0))
                 vals.append(_pooled(dp, dr))
-            lo, hi = np.nanpercentile(vals[1:], [2.5, 97.5]) if n_boot else (np.nan, np.nan)
+            lo, hi = np.nanpercentile(vals[1:], [2.5, 97.5]) if len(vals) > 1 else (np.nan, np.nan)
             rows.append({"layer": layer, "kind": kind, "k": k, "measure": measure,
                          "effect": vals[0], "lo": float(lo), "hi": float(hi)})
     return pd.DataFrame(rows)
 
 
-def summarize(pooled: pd.DataFrame) -> pd.DataFrame:
-    """Per (layer, direction, measure): the direction's pooled effect with its interval, and its
-    matched random controls' mean and largest |effect| (probe ↔ random, meandiff ↔ random_md)."""
+def summarize(pooled: pd.DataFrame, episodes: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per (layer, direction, measure): the direction's pooled effect with its interval, its matched
+    random controls (probe ↔ random, meandiff ↔ random_md), and
+      specific      effect − mean of the random controls (the part a same-size push does not give)
+      p_random      (1 + #random with effect ≥ the direction's) / (1 + #random): one-sided rank test
+      beats_all     the direction's effect exceeds every random control's |effect|
+    With `episodes` (and mahal/<layer> columns), also the median Mahalanobis distance of the patched
+    layer under the direction, under its random controls and unpatched."""
     rows = []
     for (layer, measure), g in pooled.groupby(["layer", "measure"]):
         for kind, ctrl in (("probe", "random"), ("meandiff", "random_md")):
             main = g[g.kind == kind]
             if main.empty:
                 continue
-            r = g[g.kind == ctrl].effect
-            rows.append({"layer": layer, "direction": kind, "measure": measure,
-                         "effect": main.effect.item(), "lo": main.lo.item(), "hi": main.hi.item(),
-                         "random_mean": float(r.mean()) if len(r) else np.nan,
-                         "random_absmax": float(r.abs().max()) if len(r) else np.nan})
+            r = g[g.kind == ctrl].effect.to_numpy()
+            eff = main.effect.item()
+            row = {"layer": layer, "direction": kind, "measure": measure,
+                   "effect": eff, "lo": main.lo.item(), "hi": main.hi.item(),
+                   "random_mean": float(np.mean(r)) if len(r) else np.nan,
+                   "random_absmax": float(np.max(np.abs(r))) if len(r) else np.nan,
+                   "specific": eff - float(np.mean(r)) if len(r) else np.nan,
+                   "p_random": float((1 + np.sum(r >= eff)) / (1 + len(r))) if len(r) else np.nan,
+                   "beats_all": bool(len(r) and eff > np.max(np.abs(r))),
+                   "n_random": int(len(r))}
+            col = f"mahal/{layer}"
+            if episodes is not None and col in episodes.columns:
+                e = episodes[episodes.layer == layer]
+                row["mahal_dir"] = float(e.loc[e.kind == kind, col].median())
+                row["mahal_random"] = float(e.loc[e.kind == ctrl, col].median())
+                row["mahal_unpatched"] = float(episodes.loc[episodes.kind == "none", col].median())
+            rows.append(row)
     return pd.DataFrame(rows)

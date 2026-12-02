@@ -73,6 +73,9 @@ def test_effects_projection():
     assert summ.loc[("probe", "action"), "effect"] == pytest.approx(1.0)
     assert summ.loc[("probe", "action"), "random_mean"] == pytest.approx(0.25)
     assert summ.loc[("probe", "action"), "random_absmax"] == pytest.approx(0.5)
+    assert summ.loc[("probe", "action"), "specific"] == pytest.approx(0.75)
+    assert summ.loc[("probe", "action"), "p_random"] == pytest.approx(1 / 3)  # beats both controls
+    assert summ.loc[("probe", "action"), "beats_all"]
 
 
 def test_pooling_weights_targets_by_their_gap():
@@ -132,9 +135,11 @@ def test_run_patching_untrained_policy():
         l: Probe(w=rng.normal(size=d), b=1.0, alpha=1.0) for l, d in (("input", 90), ("h0", 16), ("h1", 8), ("logits", 24))
     }
     grid = patching.PatchGrid(layers=("h0",), recipients=(2.0,), targets=(0.0, 6.0), n_random=2, envs=3,
-                              seconds=0.6, settle_s=0.1)
+                              seconds=0.6, settle_s=0.1, max_envs=9)  # 3 conditions per chunk: 4 chunks
     beta = {"h0": rng.normal(size=16)}
-    eps = patching.run_patching(networks, params, run_cfg, env, probes_by_layer, grid, meandiff=beta)
+    ood = {"h0": (jp.zeros(16), jp.eye(16))}  # Mahalanobis = Euclidean norm here
+    eps = patching.run_patching(networks, params, run_cfg, env, probes_by_layer, grid, meandiff=beta, ood_params=ood)
+    assert "mahal/h0" in eps.columns and (eps["mahal/h0"].dropna() >= 0).all()
     # references at 0, 2, 6 + h0 × (probe + 2 random + meandiff + 2 random_md) × 2 targets, 3 envs each
     assert len(eps) == 3 * 3 + 6 * 2 * 3
     probe_rows = eps[(eps.kind == "probe") & ~eps.fell]
@@ -143,5 +148,6 @@ def test_run_patching_untrained_policy():
     np.testing.assert_allclose(probe_rows["read/h0"], probe_rows["target"], rtol=1e-2, atol=1e-2)
     eff = patching.effects(eps)
     assert set(eff.kind) == {"probe", "random", "meandiff", "random_md"} and len(eff) == 6 * 2
-    summ = patching.summarize(patching.pooled_effects(eps, n_boot=5))
+    summ = patching.summarize(patching.pooled_effects(eps, n_boot=5), eps)
     assert set(summ.direction) == {"probe", "meandiff"} and set(summ.measure) == {"action", "gait"}
+    assert summ[["mahal_dir", "mahal_random", "mahal_unpatched"]].notna().all().all()
