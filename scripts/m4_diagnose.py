@@ -28,7 +28,8 @@ from pathlib import Path  # noqa: E402
 
 import pandas as pd  # noqa: E402
 
-from drdiag.analysis import diagnose, patching, probes, record  # noqa: E402
+from drdiag.analysis import diagnose, patching, probes  # noqa: E402
+from drdiag.analysis import record as record_mod  # noqa: E402  (`record` is the run record below)
 from drdiag.train import stock  # noqa: E402
 
 
@@ -64,7 +65,7 @@ def main() -> None:
     )
     meandiff = None
     if args.direction == "meandiff":
-        ds = record.ActivationDataset.load(probe_dir / "activations.npz")
+        ds = record_mod.ActivationDataset.load(probe_dir / "activations.npz")
         keep = ds.meta["region"].to_numpy() != "beyond"
         meandiff = {l: patching.mean_difference_direction(ds.acts[l][keep], ds.meta["value"].to_numpy()[keep])
                     for l in settings.layers}

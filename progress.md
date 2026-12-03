@@ -131,6 +131,7 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-12-02** — CHTC route for M4 (Colab had no GPU): `scripts/m4_pipeline.py` runs the whole chain per run (falls → probes → decodability → patching → diagnosis ×2 → summary, resumable), `scripts/chtc/m4.sub` one A100-80GB job per run, `scripts/m4_summary.py` pools over seeds. CPU end-to-end smoke passes. Fixed `m4_diagnose --direction meandiff` (the run record shadowed the `record` module, so meandiff always crashed).
 - **2026-12-02** — Merged `himil/patching` (mean-difference direction β, 20 random controls, Mahalanobis, rank test, `m4_diagnose --direction meandiff`) into the friction branch. Added the paired A-vs-random test over falls and the decodability check (06 Q28 (a), (b)); notebook 03 now runs all six friction pilots, both directions, Δ 0.5 / 1 s, 10 controls. Himil's `test_run_patching_untrained_policy` fails on his own branch on the Mac CPU (reading −0.034 for target 0).
 - **2026-11-24** — First GPU diagnosis (`m3_friction_h15_s0`, Colab L4): unpatched replays did not reproduce (21% at
   Δ 0.25 s, ~1% at 1 s) — `m4_diagnose.py` lacked the deterministic flag. All collect/replay scripts now set the same

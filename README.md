@@ -123,6 +123,8 @@ uv run python scripts/patch_run.py --run_dir runs/payload_h1_s0     # -> runs/pa
 uv run python scripts/m4_diagnose.py --run_dir runs/m3_friction_h15_s0
 uv run python scripts/m4_diagnose.py --run_dir runs/m3_friction_h15_s0 --direction meandiff --out_dir runs/m3_friction_h15_s0/diagnose_meandiff
 uv run python scripts/decode_check.py --run_dir runs/m3_friction_h15_s0     # is μ decodable at all for μ ≤ 0.45? (06 Q28)
+uv run python scripts/m4_pipeline.py --run_dir runs/m3_friction_h15_s0 --out_dir runs/m3_friction_h15_s0_m4   # whole M4 chain (CHTC: scripts/chtc/m4.sub)
+uv run python scripts/m4_summary.py runs/*_m4                                # summary, pooled over seeds
 uv run python scripts/m4_diagnose.py --run_dir runs/tiny --n_random 3 --extra_s 1  # CPU smoke
 ```
 

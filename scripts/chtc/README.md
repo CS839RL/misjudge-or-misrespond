@@ -13,6 +13,7 @@ each job ships the project code (a committed snapshot) alongside it.
 | `m2_determinism.sub` | The M2 determinism checks on one GPU |
 | `train.sub` | Train a config for seeds 0–2, one GPU job each; resumable |
 | `eval.sub` | Evaluation sweep + fall collection for one trained run |
+| `m4.sub` | The whole M4 chain per run (`scripts/m4_pipeline.py`): falls, probes, decodability, patching, diagnosis along both directions, summary |
 
 Replace `<netid>` below with your NetID. CHTC's own guides (GPU jobs, Apptainer, `/staging`) are the
 reference if anything here disagrees with them.
@@ -32,11 +33,12 @@ When the interactive job starts:
 ```bash
 apptainer build drdiag_v1.sif drdiag.def
 apptainer test drdiag_v1.sif          # prints jax 0.9.2, brax 0.14.2, mujoco 3.6.0
-mv drdiag_v1.sif /staging/<netid>/
+mv drdiag_v1.sif /staging/<n>/<netid>/     # <n> = first letter of your NetID
 exit
 ```
 
-If you don't have a `/staging/<netid>/` directory yet, request one from CHTC (the image is several GB,
+CHTC's staging layout is `/staging/<first letter>/<netid>/` (`m4.sub` builds that path from `NETID`; override with
+`IMAGE_URL=osdf:///chtc/staging/...` if yours differs). If you don't have a staging directory yet, request one from CHTC (the image is several GB,
 too large for home).
 
 ## Pick the GPU model for diagnosis
@@ -97,6 +99,32 @@ Results come back as `out/<run>_eval/`: `summary.json` (fall rate per friction v
 count), `episodes.parquet`, `falls.parquet`, `states/`. The job exits with code 1 if any saved fall did
 not replay. For falls that will be diagnosed, set `GPU_MODEL` first, so every fall is collected and later
 replayed on the same GPU model.
+
+## M4: probes, patching, per-fall diagnosis (one job per run)
+
+Each job runs `scripts/m4_pipeline.py` on one trained run: fall collection, probes, decodability, set-reading
+patches (probe and mean-difference directions, 20 controls), the per-fall diagnosis along both directions
+(10 controls, Δ 0.5 / 1 s), and `summary.txt`. Falls are collected and replayed inside the same job, so on the
+same GPU model (`GPU_MODEL`, default `NVIDIA A100-SXM4-80GB`, as the motor diagnosis). ~1–2 h per run.
+
+```bash
+# each run's config.json + params.pkl in out/<RUN>/ (from training here, or copied from Google Drive)
+git pull && scripts/chtc/package_code.sh
+mkdir -p logs out
+condor_submit scripts/chtc/m4.sub NETID=<netid>                          # the six friction pilots
+condor_submit scripts/chtc/m4.sub NETID=<netid> RUNS=m3_friction_h15_s0   # just one
+condor_q                                                                  # watch
+tail -f logs/m4_m3_friction_h15_s0_*.out                                  # progress (=== step lines)
+condor_submit scripts/chtc/m4.sub NETID=<netid> RUNS=<run> RESUME=1       # after an eviction: finished steps are skipped
+```
+
+Results: `out/<RUN>_m4/summary.txt` per run. The pooled test over seeds needs the result tables (no GPU):
+copy them to the Mac without the fall States and activations, then
+
+```bash
+rsync -av --exclude states --exclude activations.npz <netid>@<submit host>:<repo>/out/'*_m4' chtc_results/
+uv run python scripts/m4_summary.py chtc_results/*_m4 --write chtc_results/summary_all.txt
+```
 
 ## When dependencies change
 
