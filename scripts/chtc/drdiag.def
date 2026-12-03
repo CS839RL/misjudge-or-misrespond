@@ -1,5 +1,5 @@
 Bootstrap: docker
-From: python:3.12-slim-bookworm
+From: python:3.12-bookworm
 
 # Apptainer image for CHTC GPU jobs: the pinned dependencies (uv.lock -> requirements.txt, with
 # hashes) and the MuJoCo Menagerie robot files at the commit Playground expects. Project code is
@@ -13,14 +13,12 @@ From: python:3.12-slim-bookworm
 
 %post
     set -eu
-    # On CHTC build nodes /tmp is not writable inside the (unprivileged) build, so apt-key fails with
-    # "Couldn't create temporary file /tmp/apt.conf.*". Give apt/pip a temp dir inside the image tree.
-    chmod 1777 /tmp 2>/dev/null || true
+    # On CHTC build nodes /tmp is not writable inside the (unprivileged) build: apt-get update fails
+    # ("Couldn't create temporary file /tmp/apt.conf.*"). So no apt at all: the full (non-slim) python
+    # image already has git and ca-certificates. pip gets a temp dir inside the image tree.
     mkdir -p /var/tmp/build && chmod 1777 /var/tmp/build
     export TMPDIR=/var/tmp/build
-    apt-get update
-    apt-get install -y --no-install-recommends git ca-certificates
-    rm -rf /var/lib/apt/lists/*
+    git --version
     pip install --no-cache-dir --require-hashes -r /opt/drdiag/requirements.txt
     # Bake Menagerie into site-packages (read-only at run time; jobs must not need network).
     python -c "from mujoco_playground._src import mjx_env; mjx_env.ensure_menagerie_exists()"
