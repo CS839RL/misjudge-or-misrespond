@@ -72,15 +72,20 @@ def off_slot(n: int, d: int) -> dict:
     }
 
 
-def set_reading(patch: dict, layer: str, w, b, target, mask, u=None) -> dict:
+def set_reading(patch: dict, layer: str, w, b, target, mask, u=None, scale=None) -> dict:
     """Patch with `layer`'s slot set to move along u (default the probe direction w/‖w‖) until the
-    probe (w, b; raw activation units) reads `target` (N,), in envs where `mask` (N,) is True."""
+    probe (w, b; raw activation units) reads `target` (N,), in envs where `mask` (N,) is True.
+
+    scale: the step per unit of (target − reading); default 1/‖w‖ (with u = w/‖w‖ the probe then
+    reads `target`). The mean-difference direction β passes u = β/‖β‖ and scale = ‖β‖, i.e. a shift
+    of (target − reading)·β. Slot data only (stored as w_norm = 1/scale): the program is unchanged."""
     slot = patch[layer]
     n, d = slot["u"].shape
     w = jp.asarray(w, jp.float32)
     if u is None:
         u = jp.broadcast_to(w / jp.linalg.norm(w), (n, d))
-    new = dict(slot, w=w, b=jp.float32(b), w_norm=jp.linalg.norm(w),
+    w_norm = jp.linalg.norm(w) if scale is None else jp.float32(1.0 / float(scale))
+    new = dict(slot, w=w, b=jp.float32(b), w_norm=w_norm,
                target=jp.broadcast_to(jp.asarray(target, jp.float32), (n,)),
                u=jp.broadcast_to(jp.asarray(u, jp.float32), (n, d)), shift=jp.asarray(mask, bool))
     return {**patch, layer: new}

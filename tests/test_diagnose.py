@@ -101,6 +101,22 @@ def test_variant_a_sets_the_reading_to_the_true_value(outcomes):
 
 
 @pytest.mark.slow
+def test_meandiff_direction_shifts_by_beta(setup):
+    """direction="meandiff" shifts by (θ − reading)·β. With β = w/‖w‖² the probe then reads θ exactly,
+    the same end point as Variant A along a different parametrization; unpatched replays still reproduce."""
+    env, networks, params, record_, out, probes_by_layer, ood = setup
+    beta = {l: p.w / (p.w @ p.w) for l, p in probes_by_layer.items()}
+    settings = diagnose.Settings(layers=("h0",), n_random=1, extra_s=0.3, direction="meandiff")
+    res = diagnose.diagnose(env, networks, params, record_, out, probes_by_layer, settings, ood, meandiff=beta)
+    assert (res["direction"] == "meandiff").all()
+    assert res[res.condition == "none"]["reproduced"].all()
+    a = res[(res.condition == "A") & (res.layer == "h0")]
+    np.testing.assert_allclose(a["read/h0"], a["value"], atol=1e-3)
+    with pytest.raises(ValueError):
+        diagnose.diagnose(env, networks, params, record_, out, probes_by_layer, settings, ood)  # no β
+
+
+@pytest.mark.slow
 def test_labels_from_real_outcomes(outcomes):
     lab = diagnose.label(outcomes, "h0")
     assert len(lab) == (outcomes.condition == "none").sum()

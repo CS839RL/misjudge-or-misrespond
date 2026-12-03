@@ -55,6 +55,7 @@ class Settings:
     deltas_s: tuple[float, ...] | None = None  # None: every Δ in the falls table
     regions: tuple[str, ...] = ("rare", "hole", "beyond", "common")
     random_seed: int = 17
+    direction: str = "probe"  # "probe": Variant A along w/‖w‖; "meandiff": along β, shift (θ − reading)·β
 
 
 class OODScorer:
@@ -129,8 +130,18 @@ def diagnose(
     settings: Settings = Settings(),
     ood: OODScorer | None = None,
     allow_other_device: bool = False,
+    meandiff: Mapping[str, np.ndarray] | None = None,
 ) -> pd.DataFrame:
-    """Replays every diagnosed fall under every condition. Returns the outcomes table."""
+    """Replays every diagnosed fall under every condition. Returns the outcomes table.
+
+    settings.direction = "meandiff" moves each layer along its mean-difference direction β
+    (`meandiff[layer]`, patching.mean_difference_direction) instead of the probe direction: the
+    estimate is set to θ by a shift of (θ − reading)·β, where it would move if the property changed
+    from the probe's reading to θ. Random controls and the clamp use the same step size."""
+    if settings.direction not in ("probe", "meandiff"):
+        raise ValueError(f"direction must be 'probe' or 'meandiff', got {settings.direction!r}")
+    if settings.direction == "meandiff" and (meandiff is None or set(settings.layers) - set(meandiff)):
+        raise ValueError("direction 'meandiff' needs β for every diagnosed layer")
     eval_dir = Path(eval_dir)
     falls = pd.read_parquet(eval_dir / "falls.parquet")
     falls = falls[falls["has_state"] & falls["region"].isin(settings.regions)]
@@ -187,11 +198,22 @@ def diagnose(
         conditions = [("none", "none", -1, base)]
         for l in settings.layers:
             w, b = probes_by_layer[l].w, probes_by_layer[l].b
-            conditions.append(("A", l, -1, replay.set_reading(base, l, w, b, target, mask)))
+            if settings.direction == "meandiff":
+                beta = np.asarray(meandiff[l], np.float64)
+                scale = float(np.linalg.norm(beta))
+                u_dir = np.broadcast_to(beta / scale, (num_envs, dims[l]))
+            else:
+                scale, u_dir = None, None  # probe direction, step 1/‖w‖
+            conditions.append(("A", l, -1, replay.set_reading(base, l, w, b, target, mask, u=u_dir, scale=scale)))
             for k, u in enumerate(patching.random_units(dims[l], settings.n_random, seed=settings.random_seed)):
-                conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u)))
+                if scale is None:
+                    conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u)))
+                else:
+                    conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u,
+                                                                          scale=scale)))
             if beyond.any():
-                conditions.append(("clamp", l, -1, replay.set_reading(base, l, w, b, clamp_target, beyond)))
+                conditions.append(("clamp", l, -1, replay.set_reading(base, l, w, b, clamp_target, beyond,
+                                                                      u=u_dir, scale=scale)))
 
         info = g[["run_id", "property", "value", "region", "episode", "batch", "env_index", "fall_time_s",
                   "delta_s", "save_index", "state_file"]].reset_index(drop=True)
@@ -201,6 +223,7 @@ def diagnose(
             applies = beyond[idx] if cond == "clamp" else np.ones(len(idx), bool)
             df = info.copy()
             df["condition"], df["layer"], df["k"] = cond, layer, k
+            df["direction"] = settings.direction
             df["applied"] = applies
             df["fell"] = first >= 0
             df["replay_fall_index"] = first
