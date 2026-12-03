@@ -114,7 +114,8 @@ mkdir -p logs out
 condor_submit scripts/chtc/m4.sub NETID=<netid>                          # the six friction pilots
 condor_submit scripts/chtc/m4.sub NETID=<netid> RUNS=m3_friction_h15_s0   # just one
 condor_q                                                                  # watch
-tail -f logs/m4_m3_friction_h15_s0_*.out                                  # progress (=== step lines)
+tail -f logs/m4_m3_friction_h15_s0_*.out     # progress (=== step lines; streamed while running)
+condor_tail -f <job id>                      # same, for a job submitted without stream_output
 condor_submit scripts/chtc/m4.sub NETID=<netid> RUNS=<run> RESUME=1       # after an eviction: finished steps are skipped
 ```
 

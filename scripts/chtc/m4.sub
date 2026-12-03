@@ -59,5 +59,8 @@ request_disk   = 40GB
 log    = logs/m4_$(RUN)_$(Cluster).log
 output = logs/m4_$(RUN)_$(Cluster).out
 error  = logs/m4_$(RUN)_$(Cluster).err
+# Write .out/.err on the submit node while the job runs (tail -f works); otherwise they arrive at exit.
+stream_output = true
+stream_error  = true
 
 queue RUN in ($(RUNS))
