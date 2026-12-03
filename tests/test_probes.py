@@ -213,3 +213,32 @@ def test_nearly_dead_unit_does_not_blow_up_held_out_predictions():
     # A small but informative unit among normal-scale ones must still be usable.
     fit = probes.fit_probe(np.hstack([0.01 * signal, rng.normal(size=(len(y), 20))]), y, groups)
     assert probes.r2(y, fit.oof) > 0.9
+
+
+def test_window_average_is_causal_and_per_episode():
+    from drdiag.analysis.probes import window_average
+
+    meta = pd.DataFrame({"episode": [1, 0, 0, 1, 0, 1], "step": [0, 20, 0, 10, 10, 20]})
+    x = np.array([[100.0], [3.0], [1.0], [200.0], [2.0], [300.0]])
+    out = window_average(x, meta, 2)[:, 0]
+    # episode 0: steps 0, 10, 20 -> 1, 2, 3 ; episode 1: 100, 200, 300
+    np.testing.assert_allclose(out, [100.0, 2.5, 1.0, 150.0, 1.5, 250.0])
+    np.testing.assert_allclose(window_average(x, meta, 1), x)
+    np.testing.assert_allclose(window_average(x, meta, 10)[:, 0], [100.0, 2.0, 1.0, 150.0, 1.5, 200.0])
+
+
+def test_decodability_finds_a_slow_signal_only_with_windows():
+    """A property under per-sample noise three times its spread is readable from window averages."""
+    from drdiag.analysis.probes import MLPProbeConfig, decodability
+
+    rng = np.random.default_rng(0)
+    eps, steps = 60, 30
+    value = np.repeat(rng.uniform(0.1, 0.4, eps), steps)
+    meta = pd.DataFrame({"episode": np.repeat(np.arange(eps), steps), "step": np.tile(np.arange(steps) * 10, eps), "value": value})
+    signal = (value - 0.25) / 0.09
+    h = np.column_stack([signal + 3 * rng.normal(size=len(value)), rng.normal(size=(len(value), 7))])
+    t = decodability({"h0": h}, meta, windows=(1, 30), mlp_windows=(30,), mlp_cfg=MLPProbeConfig(hidden=(16,), epochs=20))
+    t = t.set_index(["probe", "window"])
+    assert t.loc[("linear", 1), "r2"] < 0.15 < 0.4 < t.loc[("linear", 30), "r2"]
+    assert abs(t.loc[("linear_shuffled", 30), "r2"]) < 0.2 or t.loc[("linear_shuffled", 30), "r2"] < 0
+    assert ("mlp", 30) in t.index and ("mlp", 1) not in t.index

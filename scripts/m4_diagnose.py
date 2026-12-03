@@ -13,6 +13,7 @@ Writes to <run_dir>/diagnose/ (or --out_dir):
     outcomes.parquet   one row per (fall, Δ, condition, layer, random direction)
     labels.parquet     one row per (fall, Δ, layer): provisional label (diagnose.label)
     label_shares.csv   label shares per (layer, region, Δ)
+    paired_saves.csv   A vs matched random directions over all falls per (layer, region, Δ) (06 Q28)
 Exit code 1 if any unpatched replay fails to reproduce its fall (INVALID).
 """
 
@@ -83,6 +84,8 @@ def main() -> None:
     labels.to_parquet(out / "labels.parquet", index=False)
     shares = diagnose.label_shares(labels)
     shares.to_csv(out / "label_shares.csv", index=False)
+    paired = diagnose.paired_saves(outcomes, args.max_random_saves)
+    paired.to_csv(out / "paired_saves.csv", index=False)
     (out / "settings.json").write_text(json.dumps({**vars(args), "wall_s": round(time.monotonic() - t0, 1)}, indent=2))
 
     invalid = int((labels[labels.layer == settings.layers[0]]["label"] == "INVALID").sum())
@@ -93,7 +96,10 @@ def main() -> None:
     survive = outcomes[outcomes.condition != "none"].groupby(["layer", "condition", "region"])["fell"].apply(lambda f: 1 - f.mean())
     print("\nsurvival rate per layer / condition / region:")
     print(survive.unstack("region").round(3).to_string())
-    print(f"\nwrote {out}/outcomes.parquet, labels.parquet, label_shares.csv")
+    print("\nA vs its random directions over all falls (06 Q28 (b)): paired difference, 95% CI, permutation p;")
+    print("per-fall MISJUDGMENT share vs the share expected by chance:")
+    print(paired.round(3).to_string(index=False))
+    print(f"\nwrote {out}/outcomes.parquet, labels.parquet, label_shares.csv, paired_saves.csv")
     if invalid:
         raise SystemExit(1)
 

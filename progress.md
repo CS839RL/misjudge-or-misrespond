@@ -103,7 +103,10 @@ result, not a tuning failure — so hole falls come from the dedicated sweep.)
 - [ ] Decide Q13 (random-direction control per fall), Q14 (recoverability teacher), Q15 (extra labels)
 - [ ] Recoverability teacher (privileged policy) trained
 - [~] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp — done: determinism check, Variant A, matched random directions (Q13), clamp, OOD distance, at every layer, one compiled program (06 Q25), provisional labels (`drdiag.analysis.diagnose`, `scripts/m4_diagnose.py`); CPU end-to-end. Remaining: teacher, Variant B, whole-layer — 2026-11-23
-- [ ] Re-collect the friction falls with the patch-slot Stepper (stepper `slots-v1`; old States are refused) + hole sweep
+- [~] Re-collect the friction falls with the patch-slot Stepper (stepper `slots-v1`; old States are refused) + hole sweep — h15 s0 done (L4, 0 INVALID); other five queued in the notebook
+- [x] Population test of A vs its matched random directions over all falls, with the chance level of the per-fall MISJUDGMENT label (`diagnose.paired_saves`, `paired_saves.csv`; 06 Q28 (b)) — 2026-12-02
+- [x] Decodability check: linear + MLP probes refitted on a value subset, single samples and moving averages, trained vs random-init (`probes.decodability`, `scripts/decode_check.py`; 06 Q28 (a)) — 2026-12-02
+- [ ] Friction rerun on all six pilots: decodability, patching (probe + mean-difference, 20 controls), diagnosis along both directions (`notebooks/03_m4_friction.ipynb`)
 - [ ] First label table for hole and beyond falls with all recorded fields
 
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
@@ -128,6 +131,7 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-12-02** — Merged `himil/patching` (mean-difference direction β, 20 random controls, Mahalanobis, rank test, `m4_diagnose --direction meandiff`) into the friction branch. Added the paired A-vs-random test over falls and the decodability check (06 Q28 (a), (b)); notebook 03 now runs all six friction pilots, both directions, Δ 0.5 / 1 s, 10 controls. Himil's `test_run_patching_untrained_policy` fails on his own branch on the Mac CPU (reading −0.034 for target 0).
 - **2026-11-24** — First GPU diagnosis (`m3_friction_h15_s0`, Colab L4): unpatched replays did not reproduce (21% at
   Δ 0.25 s, ~1% at 1 s) — `m4_diagnose.py` lacked the deterministic flag. All collect/replay scripts now set the same
   flags (deterministic ops + no autotuning, `drdiag.xla_flags`), recorded in States and checked. h1 probe blew up

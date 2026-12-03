@@ -300,3 +300,46 @@ def label_shares(labels: pd.DataFrame) -> pd.DataFrame:
     shares = g.value_counts(normalize=True).unstack(fill_value=0.0).round(3)
     shares.insert(0, "falls", g.size())
     return shares.reset_index()
+
+
+def paired_saves(outcomes: pd.DataFrame, max_random_saves: int = 1, n_boot: int = 2000,
+                 n_perm: int = 2000, seed: int = 0) -> pd.DataFrame:
+    """Population test of A against its matched random directions (06 Q28 (b)), per (layer, region, Δ).
+
+    Per fall i: a_i = 1 if A saves it, r_i = share of its K random directions that save it. Reports the
+    A and random save rates, their paired difference mean(a_i − r_i) with a 95% bootstrap interval over
+    falls, and a permutation p-value under exchangeability (A is just another direction: in each fall
+    one of the K + 1 directions is relabelled "A" at random; one-sided, A saves more). Also the
+    per-fall MISJUDGMENT share next to the share expected by chance under the same null: a fall with s
+    of K + 1 directions saving is labelled MISJUDGMENT with probability (s / (K + 1))·[s − 1 ≤ max].
+    Only reproduced falls; layers with no random rows are skipped.
+    """
+    key = ["run_id", "episode", "delta_s"]
+    none = outcomes[(outcomes.condition == "none") & outcomes["reproduced"]].set_index(key)
+    rng = np.random.default_rng(seed)
+    rows = []
+    for layer in sorted(set(outcomes.layer) - {"none"}):
+        at = outcomes[outcomes.layer == layer]
+        rnd = at[at.condition == "random"]
+        if rnd.empty:
+            continue
+        saves = (~rnd.pivot_table(index=key, columns="k", values="fell", aggfunc="first").astype(bool)).astype(float)
+        a = (~at[at.condition == "A"].set_index(key)["fell"].astype(bool)).astype(float)
+        both = none.index.intersection(saves.index).intersection(a.index)
+        for (region, delta), g in none.loc[both].groupby(["region", "delta_s"]):
+            x = np.column_stack([a.loc[g.index].to_numpy(), saves.loc[g.index].to_numpy()])  # (n, K + 1), A first
+            n, k1 = x.shape
+            d = x[:, 0] - x[:, 1:].mean(1)
+            boot = d[rng.integers(0, n, (n_boot, n))].mean(1)
+            s = x.sum(1)
+            pick = x[np.arange(n), rng.integers(0, k1, (n_perm, n))]  # (n_perm, n)
+            perm = (pick - (s - pick) / (k1 - 1)).mean(1)
+            rows.append({
+                "layer": layer, "region": region, "delta_s": delta, "falls": n, "n_random": k1 - 1,
+                "A_save": x[:, 0].mean(), "random_save": x[:, 1:].mean(), "diff": d.mean(),
+                "diff_lo": np.quantile(boot, 0.025), "diff_hi": np.quantile(boot, 0.975),
+                "p_perm": float((1 + (perm >= d.mean() - 1e-12).sum()) / (1 + n_perm)),
+                "misjudgment": float(((x[:, 0] == 1) & (x[:, 1:].sum(1) <= max_random_saves)).mean()),
+                "misjudgment_chance": float((s / k1 * (s - 1 <= max_random_saves)).mean()),
+            })
+    return pd.DataFrame(rows)

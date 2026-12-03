@@ -150,3 +150,25 @@ def test_label_rules():
             add(ep, region, "clamp", clamp_fell)
     lab = diagnose.label(pd.DataFrame(rows), "h1").set_index("episode")["label"]
     assert lab.to_dict() == {0: "MISJUDGMENT", 1: "NONSPECIFIC", 2: "SAVED_BY_CLAMPING", 3: "A_FAILS", 4: "INVALID", 5: "NONSPECIFIC"}
+
+
+def _paired_outcomes(a_save_p, rnd_save_p, n=400, k=5, seed=0):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for ep in range(n):
+        base = {"run_id": "r", "episode": ep, "delta_s": 1.0, "region": "rare", "reproduced": True}
+        rows.append({**base, "condition": "none", "layer": "none", "k": -1, "fell": True})
+        rows.append({**base, "condition": "A", "layer": "h0", "k": -1, "fell": rng.random() >= a_save_p, "reproduced": False})
+        for j in range(k):
+            rows.append({**base, "condition": "random", "layer": "h0", "k": j, "fell": rng.random() >= rnd_save_p, "reproduced": False})
+    return pd.DataFrame(rows)
+
+
+def test_paired_saves_null_and_effect():
+    null = diagnose.paired_saves(_paired_outcomes(0.4, 0.4)).iloc[0]
+    assert null["falls"] == 400 and null["n_random"] == 5
+    assert null["diff_lo"] < 0 < null["diff_hi"] and null["p_perm"] > 0.01
+    # Chance MISJUDGMENT ≈ p·P(≤1 of 5) = 0.4·(0.6^5 + 5·0.4·0.6^4) ≈ 0.135; observed close to it.
+    assert abs(null["misjudgment_chance"] - 0.135) < 0.03 and abs(null["misjudgment"] - null["misjudgment_chance"]) < 0.05
+    eff = diagnose.paired_saves(_paired_outcomes(0.8, 0.2)).iloc[0]
+    assert eff["diff_lo"] > 0.5 and eff["p_perm"] < 0.01 and eff["misjudgment"] > eff["misjudgment_chance"]
