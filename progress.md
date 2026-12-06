@@ -117,7 +117,7 @@ INVALID rate is 0.
 - [ ] Calibration with a walking policy (stock M0 policy, GPU): falls, height percentiles, fall-rule false positives vs Δm → choose ranges (`06` Q22)
 - [x] Payload pilot policies: MLP-H, H = 15 and H = 1, 2–3 seeds — seeds 0–2, probing / patching / diagnosis (06 Q33, Q34) — 2026-12-05
 - [x] Recoverability teacher code: privileged obs (`"privileged": true`), `diagnose.teacher_check`, `scripts/m4_teacher.py`, labels UNRECOVERABLE / MISRESPONSE_CANDIDATE; `configs/payload_teacher.json` (0–20 kg, no hole); tests `tests/test_teacher.py`; tiny CPU run end to end — 2026-12-05
-- [ ] Payload teacher trained (A40) and its fall rate per value checked; teacher check on seeds 0–2 of H = 1 and H = 15
+- [x] Payload teacher trained (A40, 200M; falls ≤ 3% at 0–20 kg) and teacher check on seeds 0–2 of H = 1 and H = 15 (06 Q35) — 2026-12-06
 
 ## After the pilot
 
