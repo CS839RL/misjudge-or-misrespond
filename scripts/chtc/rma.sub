@@ -1,0 +1,86 @@
+# RMA chain per seed (scripts/rma_pipeline.py; docs/06 Q33): adaptation module from a trained teacher,
+# the whole M4 chain on the student, and the privileged-teacher check on the same seed's MLP falls.
+#
+# Needs on the submit node, from earlier jobs:
+#   out/<TEACHER>_s<SEED>/          train.sub CONFIG=rma_friction_teacher
+#   out/<MLP>_s<SEED>/ + <MLP>_s<SEED>_m4/   m4.sub (the MLP runs and their fall States) — for the teacher check
+#
+#   scripts/chtc/package_code.sh
+#   condor_submit scripts/chtc/rma.sub NETID=<netid>                       # seeds 0 1 2
+#   condor_submit scripts/chtc/rma.sub NETID=<netid> SEEDS=0               # one seed
+#   condor_submit scripts/chtc/rma.sub NETID=<netid> SEEDS=0 NO_MLP_CHECK=1  # skip the teacher check (no MLP dirs sent)
+#   condor_submit scripts/chtc/rma.sub NETID=<netid> SEEDS=0 RESUME=1      # continue an evicted job
+# Results: out/<OUTNAME>_s<SEED>/ with student/ (run dir), student_m4/ (summary.txt ...), teacher_check/.
+
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
+if ! defined SEEDS
+  SEEDS = 0, 1, 2
+endif
+if ! defined TEACHER
+  TEACHER = rma_friction_teacher
+endif
+if ! defined OUTNAME
+  OUTNAME = rma_friction
+endif
+if ! defined MLP_A
+  MLP_A = m3_friction_h15
+endif
+if ! defined MLP_B
+  MLP_B = m3_friction_h1
+endif
+# Same GPU model as the MLP falls were collected on (their States are replayed by the teacher).
+if ! defined GPU_MODEL
+  GPU_MODEL = NVIDIA A100-SXM4-80GB
+endif
+
+OUT_RUN = $(OUTNAME)_s$(SEED)
+TEACH_RUN = $(TEACHER)_s$(SEED)
+RUN_A = $(MLP_A)_s$(SEED)
+RUN_B = $(MLP_B)_s$(SEED)
+
+universe        = container
+container_image = $(IMAGE_URL)
+executable      = scripts/chtc/run.sh
+
+# Input directories arrive in the job's top directory under their own names.
+if defined NO_MLP_CHECK
+  arguments = scripts/rma_pipeline.py --teacher_dir $(TEACH_RUN) --out_dir out/$(OUT_RUN)
+  INPUTS    = drdiag_code.tar.gz, out/$(TEACH_RUN)
+else
+  arguments = scripts/rma_pipeline.py --teacher_dir $(TEACH_RUN) --out_dir out/$(OUT_RUN) --mlp_runs $(RUN_A),$(RUN_B)
+  INPUTS    = drdiag_code.tar.gz, out/$(TEACH_RUN), out/$(RUN_A), out/$(RUN_A)_m4, out/$(RUN_B), out/$(RUN_B)_m4
+endif
+if defined RESUME
+  transfer_input_files = $(INPUTS), out/$(OUT_RUN)
+  environment          = "DRDIAG_RESTORE=$(OUT_RUN)"
+else
+  transfer_input_files = $(INPUTS)
+endif
+transfer_output_files   = out
+when_to_transfer_output = ON_EXIT_OR_EVICT
+
+request_gpus        = 1
+gpus_minimum_memory = 40000
+require_gpus        = (DeviceName == "$(GPU_MODEL)")
++WantGPULab         = true
++GPUJobLength       = "short"
+
+request_cpus   = 8
+request_memory = 64GB
+request_disk   = 80GB
+
+log    = logs/rma_$(OUT_RUN)_$(Cluster).log
+output = logs/rma_$(OUT_RUN)_$(Cluster).out
+error  = logs/rma_$(OUT_RUN)_$(Cluster).err
+stream_output = true
+stream_error  = true
+
+queue SEED in ($(SEEDS))

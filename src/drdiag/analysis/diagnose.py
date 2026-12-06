@@ -16,7 +16,8 @@ step (`replay.Stepper` patch slots), so patched and unpatched replays differ onl
   none        unpatched; must fall at exactly the recorded step (else INVALID — stop)
   A           per layer: every step, move the activation along the probe direction until the probe
               reads the true value θ (Variant A)
-  random      per layer, K unit random directions moved by the same amount every step (06 Q13)
+  random      per layer, K unit random directions moved by the same amount every step (06 Q13); on a
+              1-d layer (an explicit estimate, RMA "z") K random estimates from the training range
   clamp       per layer, beyond-range falls only: probe reading set to the nearest end of the
               training range
 
@@ -30,6 +31,7 @@ into one row per (fall, Δ) at a chosen layer, so labels can change without re-s
 """
 
 import dataclasses
+import functools
 import time
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -205,6 +207,20 @@ def diagnose(
             else:
                 scale, u_dir = None, None  # probe direction, step 1/‖w‖
             conditions.append(("A", l, -1, replay.set_reading(base, l, w, b, target, mask, u=u_dir, scale=scale)))
+            if dims[l] == 1:
+                # A scalar estimate (RMA "z"): the only directions are ±1, so a random direction would often
+                # repeat A. The control is a random estimate instead: the reading set to a value drawn
+                # uniformly from the training range, every step.
+                rs = np.random.default_rng(settings.random_seed)
+                for k in range(settings.n_random):
+                    tk = target.copy()
+                    tk[idx] = rs.uniform(sampler.low, sampler.high, len(idx))
+                    conditions.append(("random", l, k, replay.set_reading(base, l, w, b, tk, mask, u=u_dir,
+                                                                          scale=scale)))
+                if beyond.any():
+                    conditions.append(("clamp", l, -1, replay.set_reading(base, l, w, b, clamp_target, beyond,
+                                                                          u=u_dir, scale=scale)))
+                continue
             for k, u in enumerate(patching.random_units(dims[l], settings.n_random, seed=settings.random_seed)):
                 if scale is None:
                     conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u)))
@@ -343,3 +359,78 @@ def paired_saves(outcomes: pd.DataFrame, max_random_saves: int = 1, n_boot: int 
                 "misjudgment_chance": float((s / k1 * (s - 1 <= max_random_saves)).mean()),
             })
     return pd.DataFrame(rows)
+
+
+def teacher_check(
+    env,
+    record: dict,
+    eval_dir: str | Path,
+    teacher_networks,
+    teacher_params,
+    teacher_record: dict,
+    extra_s: float = 2.0,
+    regions: Sequence[str] = ("rare", "hole", "beyond", "common"),
+    deltas_s: Sequence[float] | None = None,
+) -> pd.DataFrame:
+    """Privileged-teacher recoverability (CLAUDE.md §5 'UNRECOVERABLE at Δ'; docs/06 Q14, Q33): from each
+    saved fall State of a run (any policy), the teacher of an RMA pair acts instead, knowing the true value.
+
+    The teacher reads [newest actor-obs frame, true value]; the frame is taken from the saved State's own
+    history (any history length; frames must have the teacher's frame size) and the value from
+    `state.info`, so no re-collection is needed. Not bitwise-relevant: the teacher is a different
+    program; only the start State matters. One row per (fall, Δ): teacher_fell, teacher_survived_s.
+    A fall the teacher also cannot avoid from that State is UNRECOVERABLE at Δ for that teacher.
+    """
+    from drdiag.envs.go1 import PRIV_KEY
+
+    eval_dir = Path(eval_dir)
+    falls = pd.read_parquet(eval_dir / "falls.parquet")
+    falls = falls[falls["has_state"] & falls["region"].isin(regions)]
+    if deltas_s is not None:
+        falls = falls[np.isin(falls["delta_s"].round(6), np.round(deltas_s, 6))]
+    prop = record_mod.property_eval(record["run_cfg"], env)
+    t_nf = teacher_record["run_cfg"]["ppo_overrides"]["network_factory"]
+    if t_nf.get("policy_kind") != "rma_teacher":
+        raise ValueError("teacher_check needs an RMA teacher run")
+    frame = int(t_nf.get("frame_size", 45))
+    t_hist = int(teacher_record["run_cfg"]["obs"]["history_len"])
+    t_policy = mlp_history.make_inference_fn(teacher_networks)(teacher_params, deterministic=True)
+    key = prop.key
+    dt = env.dt
+
+    def teacher_obs(s):
+        last = s.obs["state"][..., -frame:]
+        return {"state": jp.tile(last, (1, t_hist)), PRIV_KEY: s.info[key][:, None].astype(jp.float32),
+                "privileged_state": s.obs["privileged_state"]}
+
+    @functools.partial(jax.jit, static_argnums=1)
+    def rollout(state, steps):
+        def body(s, _):
+            a, _ = t_policy(teacher_obs(s), jax.random.PRNGKey(0))
+            s = prop.venv.step(s, a)
+            return s, s.done.astype(bool)
+
+        return jax.lax.scan(body, state, None, length=steps)[1]
+
+    rows = []
+    t0 = time.monotonic()
+    for state_file, g in falls.groupby("state_file", sort=True):
+        state, extras, meta = state_io.load_state(eval_dir / state_file)
+        n = int(meta["replay_steps"])
+        steps = n + int(round(extra_s / dt))
+        idx = g["env_index"].to_numpy(np.int64)
+        if not np.allclose(np.asarray(extras["value"])[idx], g["value"].to_numpy(np.float64)):
+            raise ValueError(f"{state_file}: falls table and saved State disagree on the property values")
+        first = replay.first_done(np.asarray(rollout(state, steps))[:, idx])
+        df = g[["run_id", "property", "value", "region", "episode", "fall_time_s", "delta_s", "state_file"]].copy()
+        df["teacher_fell"] = first >= 0
+        df["teacher_survived_s"] = np.where(first >= 0, (first + 1) * dt, steps * dt)
+        df["horizon_s"] = steps * dt
+        df["teacher_time_gained_s"] = df["teacher_survived_s"] - n * dt
+        rows.append(df)
+        print(f"{state_file}: {len(idx)} falls, teacher survives {(~df.teacher_fell).mean():.2f} "
+              f"({time.monotonic() - t0:.0f} s)", flush=True)
+    out = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+    out["teacher_run"] = teacher_record["run_cfg"].get("run_name")
+    out["device_kind"], out["git_commit"] = provenance.device_kind(), provenance.git_commit()
+    return out

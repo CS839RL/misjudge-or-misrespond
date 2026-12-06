@@ -24,14 +24,22 @@ pd.set_option("display.max_rows", 400)
 DIAGNOSES = ("diagnose", "diagnose_meandiff")
 
 
-def run_info(d: Path) -> tuple[str, int]:
+def run_info(d: Path) -> tuple[str, str]:
+    """(run name, group): runs pooled over seeds share a group — MLP by history length, RMA students apart."""
     cfg = json.loads((d / "config.json").read_text())["run_cfg"]
-    return cfg.get("run_name", d.name), int(cfg.get("obs", {}).get("history_len", 1))
+    kind = cfg.get("ppo_overrides", {}).get("network_factory", {}).get("policy_kind", "mlp")
+    h = int(cfg.get("obs", {}).get("history_len", 1))
+    group = f"RMA student (H = {h})" if kind == "rma_student" else f"H = {h}"
+    return cfg.get("run_name", d.name), group
+
+
+def _group_order(g: str) -> tuple:
+    return (g.startswith("RMA"), -int(g.split("H = ")[1].rstrip(")")))
 
 
 def per_run(d: Path) -> None:
-    name, h = run_info(d)
-    print(f"\n===== {name} (H = {h})  [{d}]")
+    name, group = run_info(d)
+    print(f"\n===== {name} ({group})  [{d}]")
     if (d / "eval" / "summary.json").exists():
         ev = json.loads((d / "eval" / "summary.json").read_text())
         print("falls:", {k: f"{v['falls']}/{v['episodes']}" for k, v in ev["fall_rate_by_region"].items()},
@@ -66,17 +74,17 @@ def per_run(d: Path) -> None:
 
 
 def pooled(dirs: list[Path]) -> None:
-    by_h: dict[int, list[Path]] = {}
+    by_h: dict[str, list[Path]] = {}
     for d in dirs:
         by_h.setdefault(run_info(d)[1], []).append(d)
     for name_ in DIAGNOSES:
-        for h, ds in sorted(by_h.items(), reverse=True):
+        for h, ds in sorted(by_h.items(), key=lambda kv: _group_order(kv[0])):
             ds = [d for d in ds if (d / name_ / "outcomes.parquet").exists()]
             if not ds:
                 continue
             oc = pd.concat([pd.read_parquet(d / name_ / "outcomes.parquet") for d in ds], ignore_index=True)
             ps = diagnose.paired_saves(oc)
-            print(f"\n##### {name_}, H = {h}, {len(ds)} run(s): Variant A vs its matched random directions over all falls")
+            print(f"\n##### {name_}, {h}, {len(ds)} run(s): Variant A vs its matched random directions over all falls")
             print("(diff = A save rate − random save rate, 95% CI over falls, p_perm one-sided; misjudgment = per-fall")
             print(" label share, misjudgment_chance = share expected if A were just another random direction)")
             print(ps.drop(columns=["n_random"]).round(3).to_string(index=False))
@@ -106,18 +114,20 @@ def _layers(idx) -> list:
     return [l for l in LAYER_ORDER if l in set(idx)] + sorted(set(idx) - set(LAYER_ORDER))
 
 
-def _short(d: Path) -> tuple[str, int, int]:
+def _short(d: Path) -> tuple[str, str, int]:
+    """(column label, group, seed)."""
     cfg = json.loads((d / "config.json").read_text())["run_cfg"]
-    h = int(cfg.get("obs", {}).get("history_len", 1))
-    return f"H{h} s{cfg.get('seed', '?')}", h, int(cfg.get("seed", 0))
+    group = run_info(d)[1]
+    tag = "RMA" if group.startswith("RMA") else f"H{cfg.get('obs', {}).get('history_len', 1)}"
+    return f"{tag} s{cfg.get('seed', '?')}", group, int(cfg.get("seed", 0))
 
 
 def _f(x: float, nd: int = 2) -> str:
     return "" if pd.isna(x) else f"{x:.{nd}f}"
 
 
-def markdown(dirs: list[Path]) -> str:
-    dirs = sorted(dirs, key=lambda d: (-_short(d)[1], _short(d)[2]))
+def markdown(dirs: list[Path], teacher_checks: list[Path] = ()) -> str:
+    dirs = sorted(dirs, key=lambda d: (_group_order(_short(d)[1]), _short(d)[2]))
     names = {d: _short(d)[0] for d in dirs}
     prop = json.loads((dirs[0] / "config.json").read_text())["run_cfg"].get("domain_randomization", {}).get("type", "")
     out = [f"# M4 summary ({prop})", "",
@@ -188,10 +198,10 @@ def markdown(dirs: list[Path]) -> str:
             return _md_table(pd.DataFrame(rows), index=False)
         ranges = dec.sort_values("range_lo")["range"].unique()
         for rng in ranges:
-            for h in sorted(dec.H.unique(), reverse=True):
+            for h in sorted(dec.H.unique(), key=_group_order):
                 g = dec[(dec["range"] == rng) & (dec.H == h)]
                 if len(g):
-                    out += [f"### Value {rng}, H = {h} (mean of {g.run.nunique()} seeds)", "", dec_table(g), ""]
+                    out += [f"### Value {rng}, {h} (mean of {g.run.nunique()} seeds)", "", dec_table(g), ""]
         out += ["<details><summary>Per-run decodability tables</summary>", ""]
         for rng in ranges:
             for run in dec.run.unique():
@@ -239,12 +249,12 @@ def markdown(dirs: list[Path]) -> str:
                     ["<details><summary>Gait effect</summary>", "", body, "", "</details>", ""])
 
     # 5. pooled per-fall diagnosis
-    by_h: dict[int, list[Path]] = {}
+    by_h: dict[str, list[Path]] = {}
     for d in dirs:
         by_h.setdefault(_short(d)[1], []).append(d)
     first = True
     for name_ in DIAGNOSES:
-        for h, ds in sorted(by_h.items(), reverse=True):
+        for h, ds in sorted(by_h.items(), key=lambda kv: _group_order(kv[0])):
             ds = [d for d in ds if (d / name_ / "outcomes.parquet").exists()]
             if not ds:
                 continue
@@ -272,7 +282,7 @@ def markdown(dirs: list[Path]) -> str:
                              "p": b(_f(x.p_perm, 3)), "MISJ (chance)": f"{x.misjudgment:.3f} ({x.misjudgment_chance:.3f})"})
             nsig = int((ps.p_perm < 0.05).sum())
             direction = "probe direction" if name_ == "diagnose" else "mean-difference direction"
-            out += [f"### {direction}, H = {h} ({len(ds)} runs)", "",
+            out += [f"### {direction}, {h} ({len(ds)} runs)", "",
                     f"{nsig} of {len(ps)} cells with p < 0.05 (≈ {0.05 * len(ps):.1f} expected by chance).", "",
                     _md_table(pd.DataFrame(rows), index=False), ""]
             mcols = [c for c in oc if c.startswith("mahal/")]
@@ -284,6 +294,23 @@ def markdown(dirs: list[Path]) -> str:
                                + (f" (training p99 {p99[l]:.0f})" if l in p99 else "")
                                for l in _layers(a.index) if f"mahal/{l}" in a)
                 out += [f"Median Mahalanobis at the patched layer, A vs unpatched: {ms}.", ""]
+
+    # 5b. privileged-teacher check (scripts/teacher_check.py), if given
+    if teacher_checks:
+        tc = pd.concat([pd.read_parquet(f) for f in teacher_checks], ignore_index=True)
+        tc["policy"] = tc["run_id"].str.replace(r"_s\d+$", "", regex=True)
+        g = tc.groupby(["policy", "region", "delta_s"]).agg(
+            runs=("run_id", "nunique"), falls=("teacher_fell", "size"),
+            teacher_survives=("teacher_fell", lambda f: f"{1 - f.mean():.2f}"))
+        regions = ["rare", "hole", "beyond", "common"]
+        g = g.reset_index()
+        g["region"] = pd.Categorical(g.region, [r for r in regions if r in set(g.region)])
+        g = g.sort_values(["policy", "region", "delta_s"])
+        out += ["## 5b. Privileged teacher from the same fall States", "",
+                "The RMA teacher (acting on the true value) replaces the policy from each saved State Δ before the "
+                "fall. Teacher also falls = UNRECOVERABLE at Δ for this teacher; teacher survives = knowing the "
+                "value would have been enough from there. (For an RMA student this equals Variant A on `z`.)", "",
+                _md_table(g.rename(columns={"delta_s": "Δ s"}), index=False), ""]
 
     # 6. label shares
     lab_rows = []
@@ -310,6 +337,7 @@ def main() -> None:
     p.add_argument("dirs", nargs="+")
     p.add_argument("--write", help="also write the summary to this file")
     p.add_argument("--md", help="also write a Markdown report (tables, readable on GitHub) to this file")
+    p.add_argument("--teacher_checks", nargs="*", default=[], help="teacher_check.py parquet files (Markdown report)")
     args = p.parse_args()
     dirs = [Path(d) for d in args.dirs if (Path(d) / "config.json").exists()]
     buf = io.StringIO()
@@ -322,7 +350,7 @@ def main() -> None:
     if args.write:
         Path(args.write).write_text(text)
     if args.md:
-        Path(args.md).write_text(markdown(dirs))
+        Path(args.md).write_text(markdown(dirs, [Path(f) for f in args.teacher_checks]))
         print(f"wrote {args.md}")
 
 

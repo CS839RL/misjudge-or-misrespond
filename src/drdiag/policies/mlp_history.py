@@ -97,11 +97,16 @@ def make_ppo_networks(
     policy_network_kernel_init_fn: Callable = jax.nn.initializers.lecun_uniform,
     policy_network_kernel_init_kwargs: Mapping[str, Any] | None = None,
     distribution_type: str = "tanh_normal",
+    policy_kind: str = "mlp",
+    frame_size: int = 45,
+    adapt_hidden_layer_sizes: Sequence[int] = (256, 128),
     **value_kwargs,
 ) -> ppo_networks.PPONetworks:
     """Drop-in for `brax...ppo.networks.make_ppo_networks` (same arguments and defaults).
 
     The value network and action distribution are Brax's own; only the policy network is ours.
+    policy_kind: "mlp" (this module), "rma_teacher" / "rma_student" (`drdiag.policies.rma`; frame_size
+    = one actor-obs frame, adapt_hidden_layer_sizes = the student's adaptation module).
     """
     if distribution_type != "tanh_normal":
         raise ValueError("only the tanh_normal distribution (Brax's default, docs/06 Q20) is supported")
@@ -120,6 +125,15 @@ def make_ppo_networks(
         distribution_type=distribution_type,
         **value_kwargs,
     )
+    if policy_kind != "mlp":
+        from drdiag.policies import rma  # local: rma builds on this module
+
+        policy = rma.make_policy_network(
+            policy_kind, observation_size, stock.parametric_action_distribution.param_size, preprocess_observations_fn,
+            policy_hidden_layer_sizes, activation,
+            policy_network_kernel_init_fn(**(policy_network_kernel_init_kwargs or {})), frame_size,
+            adapt_hidden_layer_sizes)
+        return stock.replace(policy_network=policy)
     module = ActivationMLP(
         layer_sizes=[*policy_hidden_layer_sizes, stock.parametric_action_distribution.param_size],
         activation=activation,

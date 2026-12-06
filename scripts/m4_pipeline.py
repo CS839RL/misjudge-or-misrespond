@@ -45,6 +45,7 @@ def main() -> None:
     p.add_argument("--decode_ranges", default="0:0.45,0.45:0.8")
     p.add_argument("--diag_random", type=int, default=10)
     p.add_argument("--diag_deltas", default="0.5,1.0")
+    p.add_argument("--layers", help="layers to patch / diagnose (default input,h0,h1,h2; RMA student: z,a1,h0,h1,h2)")
     p.add_argument("--extra", action="append", default=[], metavar="STEP=ARGS",
                    help='extra arguments for one step\'s script, e.g. --extra "patch=--envs 8 --seconds 4" (repeatable)')
     args = p.parse_args()
@@ -56,7 +57,11 @@ def main() -> None:
     values = ",".join(str(v) for v in cfg["eval"]["values"])
     ranges = [r.split(":") for r in args.decode_ranges.split(",") if r]
     py = [sys.executable]
-    diag = ["--n_random", str(args.diag_random), "--deltas_s", args.diag_deltas]
+    kind = json.loads((run / "config.json").read_text())["run_cfg"].get("ppo_overrides", {}).get(
+        "network_factory", {}).get("policy_kind", "mlp")
+    layers = args.layers or ("z,a1,h0,h1,h2" if kind == "rma_student" else "input,h0,h1,h2")
+    decode_layers = "a0,a1,z,input,h0,h1,h2,logits" if kind == "rma_student" else "input,h0,h1,h2,logits"
+    diag = ["--n_random", str(args.diag_random), "--deltas_s", args.diag_deltas, "--layers", layers]
 
     plan = {
         "eval": ([py + ["scripts/m3_eval.py", "--run_dir", run, "--out_dir", out / "eval"]],
@@ -64,11 +69,11 @@ def main() -> None:
         "probe": ([py + ["scripts/probe_run.py", "--run_dir", run, "--out_dir", out / "probe", "--values", values]],
                   [out / "probe" / "probes.npz", out / "probe" / "activations.npz"]),
         "decode": ([py + ["scripts/decode_check.py", "--run_dir", run, "--probe_dir", out / "probe",
-                          "--min_value", lo, "--max_value", hi] for lo, hi in ranges],
+                          "--min_value", lo, "--max_value", hi, "--layers", decode_layers] for lo, hi in ranges],
                    [out / "probe" / f"decode_{float(lo):g}_{float(hi):g}.csv" for lo, hi in ranges]),
         "patch": ([py + ["scripts/patch_run.py", "--run_dir", run, "--probe_dir", out / "probe", "--out_dir", out / "patch",
                          "--recipients", args.recipients, "--targets", args.targets, "--directions", "probe,meandiff",
-                         "--n_random", str(args.patch_random), "--max_envs", str(args.max_envs)]],
+                         "--n_random", str(args.patch_random), "--max_envs", str(args.max_envs), "--layers", layers]],
                   [out / "patch" / "patch_pooled.csv"]),
         **{name: ([py + ["scripts/m4_diagnose.py", "--run_dir", run, "--eval_dir", out / "eval", "--probe_dir",
                          out / "probe", "--out_dir", out / name, "--direction", direction] + diag],

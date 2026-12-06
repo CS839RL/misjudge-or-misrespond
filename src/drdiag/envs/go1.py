@@ -96,8 +96,71 @@ class ActorObsWrapper(wrapper.Wrapper):
         return jax.tree_util.tree_map(lambda x: x.shape, obs)
 
 
+PRIV_KEY = "mu"  # obs key holding the hidden property's true value (privileged / RMA teacher policies)
+
+
+def set_privileged(state: mjx_env.State, value: jax.Array) -> mjx_env.State:
+    """Writes the property value into obs[PRIV_KEY] (shape (..., 1)) if the env has that slot.
+    Called by the vectorizing DR wrappers wherever they set the value (reset, resample on done)."""
+    if not isinstance(state.obs, dict) or PRIV_KEY not in state.obs:
+        return state
+    obs = dict(state.obs)
+    obs[PRIV_KEY] = jp.asarray(value, jp.float32)[..., None]
+    return state.replace(obs=obs)
+
+
+class PrivilegedObsWrapper(wrapper.Wrapper):
+    """Single-env wrapper: adds obs[PRIV_KEY] = the run's hidden property value (from
+    `state.info[info_key]`, where the DR wrappers keep it), for privileged teacher policies (RMA).
+
+    The actor history obs["state"] is unchanged, so a student policy that must not see the value
+    simply never reads obs[PRIV_KEY]. At reset the value is not known yet (the vectorizing DR wrapper
+    sets it after the single-env reset), so the slot starts at 0 and the DR wrapper fills it
+    (`set_privileged`); after every step it is read from `info`.
+    """
+
+    def __init__(self, env, info_key: str):
+        super().__init__(env)
+        self._key = info_key
+
+    def reset(self, rng: jax.Array) -> mjx_env.State:
+        state = self.env.reset(rng)
+        obs = dict(state.obs)
+        obs[PRIV_KEY] = jp.zeros((1,), jp.float32)
+        return state.replace(obs=obs)
+
+    def step(self, state: mjx_env.State, action: jax.Array) -> mjx_env.State:
+        value = state.info[self._key]
+        state = self.env.step(state, action)
+        obs = dict(state.obs)
+        obs[PRIV_KEY] = jp.asarray(state.info.get(self._key, value), jp.float32)[None]
+        return state.replace(obs=obs)
+
+    @property
+    def observation_size(self):
+        obs = jax.eval_shape(self.reset, jax.random.PRNGKey(0)).obs
+        return jax.tree_util.tree_map(lambda x: x.shape, obs)
+
+
+def property_info_key(run_cfg: dict, base_env) -> str:
+    """The `state.info` key holding the run's randomized property value."""
+    dr = run_cfg.get("domain_randomization")
+    if not isinstance(dr, dict):
+        raise ValueError("a privileged observation needs a randomized property (domain_randomization)")
+    if dr["type"] == "friction_regions":
+        from drdiag.envs import friction  # local: friction is built on top of this module's envs
+
+        return friction.MU_KEY
+    from drdiag.envs import property_dr
+
+    return property_dr.spec_for(dr, base_env.mj_model).key
+
+
 def make_env(env_name: str, env_cfg: config_dict.ConfigDict, run_cfg: dict):
-    """Single (unbatched) env for this run; vectorize it with drdiag.envs.friction or jax.vmap."""
+    """Single (unbatched) env for this run; vectorize it with drdiag.envs.friction or jax.vmap.
+
+    "obs": {"privileged": true} also gives the policy the property's true value (obs["mu"]), for
+    the privileged teacher of an RMA policy (drdiag.policies.rma)."""
     if env_name not in TASKS:
         raise ValueError(f"make_env supports {sorted(TASKS)}, got {env_name}")
     mjx_env.ensure_menagerie_exists()
@@ -105,6 +168,8 @@ def make_env(env_name: str, env_cfg: config_dict.ConfigDict, run_cfg: dict):
     obs_cfg = run_cfg.get("obs")
     if obs_cfg is not None:
         env = ActorObsWrapper(env, history_len=obs_cfg["history_len"], strip_linvel=obs_cfg["strip_linvel"])
+        if obs_cfg.get("privileged"):
+            env = PrivilegedObsWrapper(env, property_info_key(run_cfg, env))
     return env
 
 

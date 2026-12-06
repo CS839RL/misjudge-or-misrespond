@@ -26,6 +26,7 @@ import json  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from drdiag.analysis import diagnose, patching, probes  # noqa: E402
@@ -58,6 +59,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     env, networks, params, record = stock.load_networks(run_dir)
     probes_by_layer = probes.load_probes(probe_dir / "probes.npz")
+    est = getattr(networks.policy_network, "estimate_layer", None)
+    if est is not None:
+        # An explicit estimate (RMA student "z", raw units): Variant A sets it to the true value exactly
+        # (w = 1, b = 0) — RMA's ẑ → z swap, which is also the privileged-teacher check.
+        probes_by_layer[est] = probes.Probe(w=np.ones(1), b=0.0, alpha=0.0)
     settings = diagnose.Settings(
         layers=tuple(args.layers.split(",")), n_random=args.n_random, extra_s=args.extra_s,
         deltas_s=tuple(float(d) for d in args.deltas_s.split(",")) if args.deltas_s else None,

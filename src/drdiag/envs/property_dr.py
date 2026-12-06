@@ -35,6 +35,7 @@ from brax.envs.wrappers import training as brax_training
 from mujoco import mjx
 from mujoco_playground import wrapper
 
+from drdiag.envs import go1
 from drdiag.envs.samplers import RegionSampler
 
 
@@ -127,7 +128,7 @@ class PropertyVmapWrapper(wrapper.Wrapper):
             state = env.reset(rng)
         info = dict(state.info)
         info[self.spec.key], info[self._rng_key] = value, value_rng
-        return state.replace(info=info)
+        return go1.set_privileged(state.replace(info=info), value)
 
     def reset(self, rng: jax.Array):
         """Batched reset; values drawn from the training sampler."""
@@ -171,7 +172,8 @@ class ResampleOnDone(wrapper.Wrapper):
         info = dict(state.info)
         info[self._key] = jp.where(state.done.astype(bool), new, state.info[self._key])
         info[self._rng_key] = keys[:, 0]
-        return state.replace(info=info)
+        # The auto-reset restored the cached first obs (old value in a privileged obs slot): refresh it.
+        return go1.set_privileged(state.replace(info=info), info[self._key])
 
 
 def wrap_for_training(
