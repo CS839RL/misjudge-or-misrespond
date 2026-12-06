@@ -1,0 +1,57 @@
+{
+  "run_name": "payload_teacher",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97,
+    "num_timesteps": 200000000
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 1,
+    "privileged": true
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": {
+    "type": "payload_regions",
+    "train_range": [
+      0.0,
+      20.0
+    ]
+  },
+  "seed": 0,
+  "eval": {
+    "values": [
+      0.0,
+      4.0,
+      8.0,
+      9.0,
+      10.0,
+      11.0,
+      12.0,
+      12.75,
+      13.5,
+      14.0,
+      15.0,
+      16.0,
+      17.0,
+      18.0,
+      20.0
+    ],
+    "episodes_per_value": 256,
+    "seconds": 20.0,
+    "commands": "random",
+    "deltas_s": [
+      0.25,
+      0.5,
+      1.0
+    ]
+  },
+  "purpose": "Privileged teacher (obs + true payload) on 0-20 kg, no hole: recoverability check for payload falls (docs/03 \u00a76 step 2, 06 Q14)"
+}
