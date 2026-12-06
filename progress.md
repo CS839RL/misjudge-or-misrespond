@@ -118,6 +118,8 @@ INVALID rate is 0.
 - [x] Payload pilot policies: MLP-H, H = 15 and H = 1, 2–3 seeds — seeds 0–2, probing / patching / diagnosis (06 Q33, Q34) — 2026-12-05
 - [x] Recoverability teacher code: privileged obs (`"privileged": true`), `diagnose.teacher_check`, `scripts/m4_teacher.py`, labels UNRECOVERABLE / MISRESPONSE_CANDIDATE; `configs/payload_teacher.json` (0–20 kg, no hole); tests `tests/test_teacher.py`; tiny CPU run end to end — 2026-12-05
 - [x] Payload teacher trained (A40, 200M; falls ≤ 3% at 0–20 kg) and teacher check on seeds 0–2 of H = 1 and H = 15 (06 Q35) — 2026-12-06
+- [x] Variant B (band-edge donor reading) and whole-layer mean transport: `diagnose` conditions `B`, `whole`, `scripts/m4_donor.py`, full labels; tests `tests/test_donor.py` (06 Q36) — 2026-12-06
+- [ ] B / whole-layer runs on the six payload runs (seed 0 on its GPU model, seeds 1–2 on CPU)
 
 ## After the pilot
 

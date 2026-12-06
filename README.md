@@ -126,6 +126,9 @@ uv run python scripts/m4_diagnose.py --run_dir runs/tiny --n_random 3 --extra_s 
 # Recoverability: privileged teacher (sees the true value) from the same fall States -> <run_dir>/diagnose/teacher.parquet
 uv run python scripts/train.py --config configs/payload_teacher.json --run_dir runs/payload_teacher_s0
 uv run python scripts/m4_teacher.py --run_dir runs/payload_h15_s0 --teacher_dir runs/payload_teacher_s0
+
+# Variant B + whole-layer patch on the same falls (same device kind as collection) -> labels_full.parquet
+uv run python scripts/m4_donor.py --run_dir runs/payload_h15_s1
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
