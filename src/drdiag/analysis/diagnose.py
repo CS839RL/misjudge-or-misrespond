@@ -24,8 +24,16 @@ A replay runs Δ + `extra_s` seconds; a patched fall "survives" if it does not f
 `teacher_check` (docs/03 §6 step 2) runs a privileged teacher — a policy that sees the true value —
 from the same saved States: if it falls too, the fall was UNRECOVERABLE at Δ (for that teacher). It
 is a different policy and program, so it needs no bitwise match with the collection run.
-Still to come (steps 4, 6): Variant B donor patch, whole-layer patch — the slots already support B
-(target = donor reading) and whole-layer (donor activation); they need donor episodes (06 Q19).
+Two more conditions (Settings.conditions, docs/03 §6 steps 4 and 6; 06 Q36 for the choices):
+  B_lower / B_upper   hole and rare falls: the estimate is set to what the policy itself reads, on
+              average, on robots truly carrying the nearest well-trained value below / above the
+              band (the band's edges). Beyond range this is the clamp; in the common region, A.
+  whole       whole-layer transport: every step, every unit of the layer moves by μ(θ) − μ(θ̂),
+              μ(v) the layer's mean activation over robots carrying v (interpolated over the probe
+              run's grid), θ̂ the probe's reading now. Not limited to one direction: if the policy
+              encodes the property beyond the probe direction, this still sets it. Each step runs the
+              Stepper twice — once unpatched to read h, then with h replaced by h + μ(θ) − μ(θ̂) — the
+              same compiled program, so replays stay bitwise.
 
 Outputs one row per (fall, Δ, condition, layer, direction) — `outcomes` — and `label` turns those
 into one row per (fall, Δ) at a chosen layer, so labels can change without re-simulation.
@@ -58,6 +66,75 @@ class Settings:
     regions: tuple[str, ...] = ("rare", "hole", "beyond", "common")
     random_seed: int = 17
     direction: str = "probe"  # "probe": Variant A along w/‖w‖; "meandiff": along β, shift (θ − reading)·β
+    conditions: tuple[str, ...] = ("A", "random", "clamp")  # also "B", "whole" (module doc); "none" always runs
+
+
+CONDITIONS = ("A", "random", "clamp", "B", "whole")
+
+
+@dataclasses.dataclass(frozen=True)
+class ValueMeans:
+    """Per-layer mean activation at each value of a probe run's grid (all regions), for Variant B's
+    donor readings and the whole-layer transport."""
+
+    grid: np.ndarray  # (G,) sorted property values
+    means: Mapping[str, np.ndarray]  # layer -> (G, d)
+
+    @classmethod
+    def from_dataset(cls, path: str | Path, layers: Sequence[str]) -> "ValueMeans":
+        ds = record_mod.ActivationDataset.load(path)
+        values = ds.meta["value"].to_numpy(np.float64)
+        grid = np.unique(values)
+        if len(grid) < 2:
+            raise ValueError(f"{path}: need activations at two or more values")
+        return cls(grid, {l: np.stack([np.asarray(ds.acts[l], np.float64)[values == v].mean(0) for v in grid])
+                          for l in layers})
+
+    def mean_at(self, layer: str, v) -> np.ndarray:
+        """(len(v), d) mean activation at values v (linear in v between grid values, clipped to the grid)."""
+        v = np.clip(np.asarray(v, np.float64), self.grid[0], self.grid[-1])
+        m = self.means[layer]
+        return np.stack([np.interp(v, self.grid, m[:, j]) for j in range(m.shape[1])], axis=-1)
+
+    def reading_at(self, layer: str, probe: Probe, v) -> np.ndarray:
+        """The probe's reading of the mean activation at v: what the policy reads, on average, at v."""
+        return self.mean_at(layer, v) @ np.asarray(probe.w, np.float64) + float(probe.b)
+
+
+def neighbours(region, sampler) -> tuple[np.ndarray, np.ndarray]:
+    """Variant B donor values: the edges of the hole / rare band the fall lies in (the nearest
+    well-trained values below and above); NaN elsewhere (beyond range B is the clamp, in the common
+    region it is A)."""
+    region = np.asarray(region)
+    lo, hi = np.full(region.shape, np.nan), np.full(region.shape, np.nan)
+    for name, band in (("hole", sampler.hole), ("rare", sampler.rare)):
+        if band is not None:
+            lo[region == name], hi[region == name] = band
+    return lo, hi
+
+
+@jax.jit
+def _transport(h, w, b, grid, means, target_mu):
+    """h + μ(target) − μ(probe reading of h), μ interpolated linearly over the grid (clipped)."""
+    r = jp.clip(h @ w + b, grid[0], grid[-1])
+    i = jp.clip(jp.searchsorted(grid, r) - 1, 0, grid.shape[0] - 2)
+    t = (r - grid[i]) / (grid[i + 1] - grid[i])
+    mu_r = means[i] * (1 - t)[:, None] + means[i + 1] * t[:, None]
+    return h + target_mu - mu_r
+
+
+@dataclasses.dataclass
+class _WholeLayer:
+    """A per-step patch: computed from the unpatched activation of the same step."""
+
+    base: dict
+    layer: str
+    args: tuple  # w, b, grid, means, target_mu (device arrays)
+    mask: jax.Array
+
+    def __call__(self, acts) -> dict:
+        donor = _transport(acts[self.layer], *self.args)
+        return replay.replace_layer(self.base, self.layer, donor, self.mask)
 
 
 class OODScorer:
@@ -101,7 +178,11 @@ def _replay(stepper, state, patch, steps, idx_dev, readers, ood):
     dones, meas = [], []
     s = state
     for _ in range(steps):
-        s, out = stepper.step(s, patch)
+        if callable(patch):  # whole-layer: read this step's activation unpatched, then patch it
+            _, out0 = stepper.step(s, patch.base)
+            s, out = stepper.step(s, patch(out0["acts"]))
+        else:
+            s, out = stepper.step(s, patch)
         dones.append(out["done"][idx_dev])
         meas.append(_measure(out["acts"], idx_dev, readers, ood))
     done = np.asarray(jp.stack(dones))  # (T, n)
@@ -133,6 +214,7 @@ def diagnose(
     ood: OODScorer | None = None,
     allow_other_device: bool = False,
     meandiff: Mapping[str, np.ndarray] | None = None,
+    value_means: ValueMeans | None = None,
 ) -> pd.DataFrame:
     """Replays every diagnosed fall under every condition. Returns the outcomes table.
 
@@ -144,6 +226,10 @@ def diagnose(
         raise ValueError(f"direction must be 'probe' or 'meandiff', got {settings.direction!r}")
     if settings.direction == "meandiff" and (meandiff is None or set(settings.layers) - set(meandiff)):
         raise ValueError("direction 'meandiff' needs β for every diagnosed layer")
+    if set(settings.conditions) - set(CONDITIONS):
+        raise ValueError(f"unknown conditions {sorted(set(settings.conditions) - set(CONDITIONS))}")
+    if {"B", "whole"} & set(settings.conditions) and (value_means is None or set(settings.layers) - set(value_means.means)):
+        raise ValueError("conditions B and whole need ValueMeans for every diagnosed layer")
     eval_dir = Path(eval_dir)
     falls = pd.read_parquet(eval_dir / "falls.parquet")
     falls = falls[falls["has_state"] & falls["region"].isin(settings.regions)]
@@ -193,7 +279,10 @@ def diagnose(
         beyond = np.zeros(num_envs, bool)
         beyond[idx] = g["region"].to_numpy() == "beyond"
         clamp_target = np.clip(target, sampler.low, sampler.high)
+        nb_lo, nb_hi = np.full(num_envs, np.nan), np.full(num_envs, np.nan)
+        nb_lo[idx], nb_hi[idx] = neighbours(g["region"].to_numpy(), sampler)
         idx_dev = jp.asarray(idx)
+        conds = set(settings.conditions)
 
         base = stepper.off(state)
         dims = stepper.layer_dims(state)
@@ -206,27 +295,49 @@ def diagnose(
                 u_dir = np.broadcast_to(beta / scale, (num_envs, dims[l]))
             else:
                 scale, u_dir = None, None  # probe direction, step 1/‖w‖
-            conditions.append(("A", l, -1, replay.set_reading(base, l, w, b, target, mask, u=u_dir, scale=scale)))
-            for k, u in enumerate(patching.random_units(dims[l], settings.n_random, seed=settings.random_seed)):
-                if scale is None:
-                    conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u)))
-                else:
-                    conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u,
-                                                                          scale=scale)))
-            if beyond.any():
+            if "A" in conds:
+                conditions.append(("A", l, -1, replay.set_reading(base, l, w, b, target, mask, u=u_dir, scale=scale)))
+            if "random" in conds:
+                for k, u in enumerate(patching.random_units(dims[l], settings.n_random, seed=settings.random_seed)):
+                    if scale is None:
+                        conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u)))
+                    else:
+                        conditions.append(("random", l, k, replay.set_reading(base, l, w, b, target, mask, u=u,
+                                                                              scale=scale)))
+            if "clamp" in conds and beyond.any():
                 conditions.append(("clamp", l, -1, replay.set_reading(base, l, w, b, clamp_target, beyond,
                                                                       u=u_dir, scale=scale)))
+            if "B" in conds:
+                for name, nb in (("B_lower", nb_lo), ("B_upper", nb_hi)):
+                    m = ~np.isnan(nb)
+                    if m.any():
+                        tgt = np.zeros(num_envs, np.float32)
+                        tgt[m] = value_means.reading_at(l, probes_by_layer[l], nb[m])
+                        conditions.append((name, l, -1, replay.set_reading(base, l, w, b, tgt, m, u=u_dir, scale=scale)))
+            if "whole" in conds:
+                target_mu = np.zeros((num_envs, dims[l]), np.float32)
+                target_mu[idx] = value_means.mean_at(l, theta)
+                args = (jp.asarray(w, jp.float32), jp.float32(b), jp.asarray(value_means.grid, jp.float32),
+                        jp.asarray(value_means.means[l], jp.float32), jp.asarray(target_mu))
+                conditions.append(("whole", l, -1, _WholeLayer(base, l, args, jp.asarray(mask))))
 
         info = g[["run_id", "property", "value", "region", "episode", "batch", "env_index", "fall_time_s",
                   "delta_s", "save_index", "state_file"]].reset_index(drop=True)
         for cond, layer, k, patch in conditions:
             done, meas = _replay(stepper, state, patch, steps, idx_dev, readers, ood_params)
             first, cols = _summaries(done, meas, n)
-            applies = beyond[idx] if cond == "clamp" else np.ones(len(idx), bool)
+            if cond == "clamp":
+                applies = beyond[idx]
+            elif cond in ("B_lower", "B_upper"):
+                applies = ~np.isnan((nb_lo if cond == "B_lower" else nb_hi)[idx])
+            else:
+                applies = np.ones(len(idx), bool)
             df = info.copy()
             df["condition"], df["layer"], df["k"] = cond, layer, k
             df["direction"] = settings.direction
             df["applied"] = applies
+            if cond in ("B_lower", "B_upper"):
+                df["donor_value"] = (nb_lo if cond == "B_lower" else nb_hi)[idx]
             df["fell"] = first >= 0
             df["replay_fall_index"] = first
             df["survived_s"] = np.where(first >= 0, (first + 1) * dt, steps * dt)
@@ -326,7 +437,7 @@ def teacher_check(
 
 
 def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1,
-          teacher: pd.DataFrame | None = None) -> pd.DataFrame:
+          teacher: pd.DataFrame | None = None, extra: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per (fall, Δ): the label at `layer` (the decisive layer L*, or each layer in turn).
 
     Provisional labels until the teacher, Variant B and the whole-layer patch exist (docs/03 §6):
@@ -343,6 +454,15 @@ def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1,
                              help. Becomes MISRESPONSE once Variant B and the whole-layer patch also fail.
     `teacher_survived` is reported for every row (a MISJUDGMENT the teacher cannot save is possible:
     it is a different policy).
+    With `extra` (outcomes of the B / whole conditions, a separate run over the same falls), a fall
+    that A (and the clamp) did not save is labelled, in this order:
+      MISRESPONSE_SUBSTITUTE   B (lower or upper donor reading) saves it, specifically (CLAUDE.md §5)
+      MISJUDGMENT_WHOLE_LAYER  the whole-layer transport saves it, specifically: the estimate matters,
+                               but not only along the probe direction (06 Q15)
+      NONSPECIFIC              B or whole saves it, but so do more than `max_random_saves` random pushes
+      UNRECOVERABLE            all fail and the teacher falls too
+      MISRESPONSE              all fail and the teacher survives (needs `teacher`; else A_B_WHOLE_FAIL)
+    `extra`'s unpatched replays must reproduce too (else INVALID).
     """
     key = ["run_id", "episode", "delta_s"]
     none = outcomes[outcomes.condition == "none"].set_index(key)
@@ -387,6 +507,33 @@ def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1,
         t_ok = df["teacher_survived"].to_numpy(bool)
         lab[a_fails & ~t_ok] = "UNRECOVERABLE"
         lab[a_fails & t_ok] = "MISRESPONSE_CANDIDATE"
+    if extra is not None:
+        x_none = extra[extra.condition == "none"].set_index(key)["reproduced"]
+        df["extra_reproduced"] = x_none.reindex(df.index).astype("boolean")
+        if df["extra_reproduced"].isna().any():
+            raise ValueError("extra outcomes are missing some diagnosed falls")
+        df["reproduced"] = df["reproduced"].astype(bool) & df["extra_reproduced"].astype(bool)
+        xa = extra[extra.layer == layer]
+        b = xa[xa.condition.isin(["B_lower", "B_upper"])].groupby(key)["fell"].agg(lambda f: bool((~f).any()))
+        df["B_survived"] = b.reindex(df.index).astype("boolean")  # NA: B does not apply (common, beyond)
+        whole = xa[xa.condition == "whole"].set_index(key)
+        df["whole_survived"] = (~whole["fell"].reindex(df.index).astype("boolean")).astype("boolean")
+        if df["whole_survived"].isna().any():
+            raise ValueError(f"extra outcomes have no whole-layer replay at {layer} for some falls")
+        df["whole_time_gained_s"] = whole["time_gained_s"].reindex(df.index)
+        open_ = np.isin(lab, ["A_FAILS", "UNRECOVERABLE", "MISRESPONSE_CANDIDATE"])
+        b_ok = df["B_survived"].fillna(False).to_numpy(bool)
+        w_ok = df["whole_survived"].to_numpy(bool)
+        lab[open_ & b_ok & specific] = "MISRESPONSE_SUBSTITUTE"
+        lab[open_ & ~b_ok & w_ok & specific] = "MISJUDGMENT_WHOLE_LAYER"
+        lab[open_ & (b_ok | w_ok) & ~specific] = "NONSPECIFIC"
+        rest = open_ & ~b_ok & ~w_ok
+        if teacher is not None:
+            t_ok = df["teacher_survived"].to_numpy(bool)
+            lab[rest & ~t_ok] = "UNRECOVERABLE"
+            lab[rest & t_ok] = "MISRESPONSE"
+        else:
+            lab[rest] = "A_B_WHOLE_FAIL"
     lab[~df["reproduced"].to_numpy(bool)] = "INVALID"
     df["label"] = lab
     return df.reset_index()
