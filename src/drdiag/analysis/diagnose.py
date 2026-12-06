@@ -21,9 +21,11 @@ step (`replay.Stepper` patch slots), so patched and unpatched replays differ onl
               training range
 
 A replay runs Δ + `extra_s` seconds; a patched fall "survives" if it does not fall in that time.
-Still to come (docs/03 §6, steps 2, 4, 6): privileged teacher (UNRECOVERABLE), Variant B donor
-patch, whole-layer patch — the slots already support B (target = donor reading) and whole-layer
-(donor activation); they need donor episodes (06 Q19) and a teacher (06 Q14).
+`teacher_check` (docs/03 §6 step 2) runs a privileged teacher — a policy that sees the true value —
+from the same saved States: if it falls too, the fall was UNRECOVERABLE at Δ (for that teacher). It
+is a different policy and program, so it needs no bitwise match with the collection run.
+Still to come (steps 4, 6): Variant B donor patch, whole-layer patch — the slots already support B
+(target = donor reading) and whole-layer (donor activation); they need donor episodes (06 Q19).
 
 Outputs one row per (fall, Δ, condition, layer, direction) — `outcomes` — and `label` turns those
 into one row per (fall, Δ) at a chosen layer, so labels can change without re-simulation.
@@ -43,7 +45,7 @@ from drdiag import provenance, xla_flags
 from drdiag.analysis import patching, replay
 from drdiag.analysis import record as record_mod
 from drdiag.analysis.probes import Probe
-from drdiag.envs import state_io
+from drdiag.envs import go1, state_io
 from drdiag.policies import mlp_history
 
 
@@ -245,7 +247,86 @@ def diagnose(
     return out
 
 
-def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1) -> pd.DataFrame:
+def teacher_obs(student_obs: jax.Array, value: jax.Array, frame_dim: int) -> jax.Array:
+    """Student actor obs (H stacked frames, newest last) -> teacher actor obs: newest frame + true value."""
+    if student_obs.shape[-1] % frame_dim:
+        raise ValueError(f"student obs width {student_obs.shape[-1]} is not a whole number of {frame_dim}-wide frames")
+    return jp.concatenate([student_obs[..., -frame_dim:], jp.asarray(value, student_obs.dtype)[..., None]], axis=-1)
+
+
+def teacher_check(
+    teacher_env,
+    teacher_networks,
+    teacher_params,
+    teacher_record: dict,
+    eval_dir: str | Path,
+    student_record: dict,
+    settings: Settings = Settings(),
+) -> pd.DataFrame:
+    """Runs the privileged teacher from every saved fall State. One row per (fall, Δ), condition "teacher".
+
+    The teacher must randomize the same property, see the same frames (same linvel stripping) plus
+    the true value ("obs": {"history_len": 1, "privileged": true}), and use the same fall rule. Its
+    obs at the saved State is built from the student's newest frame and the State's true value; the
+    simulator state is the student's. Replay length matches `diagnose` (Δ + extra_s)."""
+    t_cfg, s_cfg = teacher_record["run_cfg"], student_record["run_cfg"]
+    key = go1.privileged_key(t_cfg)
+    if key is None or t_cfg["obs"]["history_len"] != 1:
+        raise ValueError("teacher run needs \"obs\": {\"history_len\": 1, \"privileged\": true}")
+    if t_cfg["domain_randomization"]["type"] != s_cfg["domain_randomization"]["type"]:
+        raise ValueError("teacher and student randomize different properties")
+    for section, field in (("obs", "strip_linvel"), ("fall", None)):
+        a, b = t_cfg.get(section), s_cfg.get(section)
+        if (a.get(field) if field else a) != (b.get(field) if field else b):
+            raise ValueError(f"teacher and student differ in {section}{'.' + field if field else ''}: {a} vs {b}")
+
+    eval_dir = Path(eval_dir)
+    falls = pd.read_parquet(eval_dir / "falls.parquet")
+    falls = falls[falls["has_state"] & falls["region"].isin(settings.regions)]
+    if settings.deltas_s is not None:
+        falls = falls[np.isin(falls["delta_s"].round(6), np.round(settings.deltas_s, 6))]
+    prop = record_mod.property_eval(t_cfg, teacher_env)
+    if prop.key != key:
+        raise ValueError(f"teacher obs carries {key!r} but its randomization is {prop.key!r}")
+    policy = mlp_history.make_inference_fn(teacher_networks)(teacher_params, deterministic=True)
+    stepper = replay.Stepper(prop.venv, teacher_env.unwrapped, policy, patch_layers=())
+    obs_dim = int(teacher_env.observation_size["state"][-1])
+    dt = teacher_env.dt
+    t_lo, t_hi = prop.sampler.low, prop.sampler.high
+
+    rows = []
+    t0 = time.monotonic()
+    for state_file, g in falls.groupby("state_file", sort=True):
+        state, extras, meta = state_io.load_state(eval_dir / state_file)
+        n = int(meta["replay_steps"])
+        steps = n + int(round(settings.extra_s / dt))
+        idx = g["env_index"].to_numpy(np.int64)
+        values = jp.asarray(state.info[key])
+        if not np.allclose(np.asarray(values)[idx], g["value"].to_numpy(np.float64)):
+            raise ValueError(f"{state_file}: falls table and saved State disagree on the property values")
+        obs = dict(state.obs)
+        obs["state"] = teacher_obs(obs["state"], values, obs_dim - 1)
+        _, out = stepper.run(state.replace(obs=obs), steps)
+        first = replay.first_done(out["done"][:, idx])
+        df = g[["run_id", "property", "value", "region", "episode", "batch", "env_index", "fall_time_s",
+                "delta_s", "save_index", "state_file"]].reset_index(drop=True)
+        df["condition"], df["layer"], df["k"] = "teacher", "none", -1
+        df["fell"] = first >= 0
+        df["replay_fall_index"] = first
+        df["survived_s"] = np.where(first >= 0, (first + 1) * dt, steps * dt)
+        df["horizon_s"] = steps * dt
+        df["time_gained_s"] = df["survived_s"] - n * dt
+        df["teacher_in_range"] = (df["value"] >= t_lo) & (df["value"] <= t_hi)
+        rows.append(df)
+        print(f"{state_file}: teacher on {len(idx)} falls, {steps} steps ({time.monotonic() - t0:.0f} s)")
+    out = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+    out["teacher_run"] = teacher_record.get("run_cfg", {}).get("run_name")
+    out["device_kind"], out["git_commit"] = provenance.device_kind(), provenance.git_commit()
+    return out
+
+
+def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1,
+          teacher: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per (fall, Δ): the label at `layer` (the decisive layer L*, or each layer in turn).
 
     Provisional labels until the teacher, Variant B and the whole-layer patch exist (docs/03 §6):
@@ -256,6 +337,12 @@ def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1) -> pd.D
       SAVED_BY_CLAMPING  beyond range: A fails, clamp to the range end survives, ≤ `max_random_saves`
                          random directions do (same control as A)
       A_FAILS            A fails — candidate MISRESPONSE / UNRECOVERABLE, pending teacher, B, whole-layer
+    With `teacher` (rows from `teacher_check`), A_FAILS splits:
+      UNRECOVERABLE          the teacher, which sees the true value, falls too (at this Δ)
+      MISRESPONSE_CANDIDATE  the teacher survives: recoverable, yet the corrected estimate did not
+                             help. Becomes MISRESPONSE once Variant B and the whole-layer patch also fail.
+    `teacher_survived` is reported for every row (a MISJUDGMENT the teacher cannot save is possible:
+    it is a different policy).
     """
     key = ["run_id", "episode", "delta_s"]
     none = outcomes[outcomes.condition == "none"].set_index(key)
@@ -289,6 +376,17 @@ def label(outcomes: pd.DataFrame, layer: str, max_random_saves: int = 1) -> pd.D
     clamped = ~saved & (df["region"].to_numpy() == "beyond") & clamp_ok
     lab[clamped & specific] = "SAVED_BY_CLAMPING"
     lab[clamped & ~specific] = "NONSPECIFIC"
+    if teacher is not None:
+        t = teacher.set_index(key)["fell"]
+        if t.index.duplicated().any():
+            raise ValueError("teacher table has more than one row per (fall, Δ)")
+        df["teacher_survived"] = (~t.reindex(df.index).astype("boolean")).astype("boolean")
+        if df["teacher_survived"].isna().any():
+            raise ValueError("teacher table is missing some diagnosed falls")
+        a_fails = lab == "A_FAILS"
+        t_ok = df["teacher_survived"].to_numpy(bool)
+        lab[a_fails & ~t_ok] = "UNRECOVERABLE"
+        lab[a_fails & t_ok] = "MISRESPONSE_CANDIDATE"
     lab[~df["reproduced"].to_numpy(bool)] = "INVALID"
     df["label"] = lab
     return df.reset_index()
