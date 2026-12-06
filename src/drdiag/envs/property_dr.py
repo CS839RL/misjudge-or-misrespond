@@ -35,6 +35,7 @@ from brax.envs.wrappers import training as brax_training
 from mujoco import mjx
 from mujoco_playground import wrapper
 
+from drdiag.envs import go1
 from drdiag.envs.samplers import RegionSampler
 
 
@@ -108,6 +109,7 @@ class PropertyVmapWrapper(wrapper.Wrapper):
         self.spec = spec
         self._rng_key = f"{spec.name}_rng"
         self._base_model = env.unwrapped.mjx_model
+        self._privileged = _privileged(env, spec)
 
     @contextlib.contextmanager
     def _env_with(self, value: jax.Array):
@@ -127,7 +129,8 @@ class PropertyVmapWrapper(wrapper.Wrapper):
             state = env.reset(rng)
         info = dict(state.info)
         info[self.spec.key], info[self._rng_key] = value, value_rng
-        return state.replace(info=info)
+        state = state.replace(info=info)
+        return go1.set_privileged(state, value) if self._privileged else state
 
     def reset(self, rng: jax.Array):
         """Batched reset; values drawn from the training sampler."""
@@ -163,15 +166,33 @@ class ResampleOnDone(wrapper.Wrapper):
         self._sampler = sampler
         self._key = spec.key
         self._rng_key = f"{spec.name}_rng"
+        self._privileged = _privileged(env, spec)
 
     def step(self, state, action: jax.Array):
         state = self.env.step(state, action)
         keys = jax.vmap(jax.random.split)(state.info[self._rng_key])
         new = jax.vmap(self._sampler.sample)(keys[:, 1])
+        done = state.done.astype(bool)
         info = dict(state.info)
-        info[self._key] = jp.where(state.done.astype(bool), new, state.info[self._key])
+        info[self._key] = jp.where(done, new, state.info[self._key])
         info[self._rng_key] = keys[:, 0]
-        return state.replace(info=info)
+        state = state.replace(info=info)
+        # The auto-reset restored the episode's cached first obs, whose privileged slot holds an old
+        # value: the next episode's first action must already see the new one.
+        return go1.set_privileged(state, new, where=done) if self._privileged else state
+
+
+def _privileged(env, spec: PropertySpec) -> bool:
+    """Does the actor obs below carry this property's value (a teacher run)? Walks the wrapper chain."""
+    e = env
+    while e is not None:
+        key = getattr(e, "privileged_key", None)
+        if key is not None:
+            if key != spec.key:
+                raise ValueError(f"actor obs carries {key!r} but this wrapper randomizes {spec.key!r}")
+            return True
+        e = getattr(e, "env", None)
+    return False
 
 
 def wrap_for_training(

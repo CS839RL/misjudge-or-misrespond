@@ -5,6 +5,7 @@ from, so all three see the same observations and the same fall definition. With 
 sections in the run config it is exactly the stock env (tested), which keeps M0 runs reproducible.
 
     "obs":  {"strip_linvel": true, "history_len": 15}
+    "obs":  {"strip_linvel": true, "history_len": 1, "privileged": true}   # teacher: + true property value
     "fall": {"rule": "height_tilt", "min_trunk_height": 0.15, "max_tilt_deg": 60}   # or "stock"
 
 Domain randomization is applied on top, by the vectorizing wrapper (drdiag.envs.friction).
@@ -64,14 +65,20 @@ class ActorObsWrapper(wrapper.Wrapper):
     slot holds the first frame. The history lives in the obs itself, not in `info`, because the
     auto-reset restores the cached first obs but keeps `info` (CLAUDE.md §8). The critic's
     obs["privileged_state"] is unchanged.
+
+    privileged_key (teacher policies, docs/03 §6 step 2): one more value after the history, the true
+    property value `state.info[privileged_key]`. The value is set by the property wrapper above this
+    one, so a fresh reset holds a placeholder 0 until that wrapper writes it (`set_privileged`);
+    every step appends the value from `info`.
     """
 
-    def __init__(self, env, history_len: int = 1, strip_linvel: bool = True):
+    def __init__(self, env, history_len: int = 1, strip_linvel: bool = True, privileged_key: str | None = None):
         super().__init__(env)
         if history_len < 1:
             raise ValueError(f"history_len must be >= 1, got {history_len}")
         self._h = history_len
         self._strip = strip_linvel
+        self.privileged_key = privileged_key
 
     def _frame(self, state_obs: jax.Array) -> jax.Array:
         return state_obs[LINVEL.stop :] if self._strip else state_obs
@@ -80,14 +87,21 @@ class ActorObsWrapper(wrapper.Wrapper):
         state = self.env.reset(rng)
         obs = dict(state.obs)
         obs["state"] = jp.tile(self._frame(state.obs["state"]), self._h)
+        if self.privileged_key is not None:
+            obs["state"] = jp.concatenate([obs["state"], jp.zeros(1, obs["state"].dtype)])
         return state.replace(obs=obs)
 
     def step(self, state: mjx_env.State, action: jax.Array) -> mjx_env.State:
         history = state.obs["state"]
+        if self.privileged_key is not None:
+            history = history[:-1]
         state = self.env.step(state, action)
         frame = self._frame(state.obs["state"])
         obs = dict(state.obs)
         obs["state"] = jp.concatenate([history[frame.shape[0] :], frame])
+        if self.privileged_key is not None:
+            value = jp.asarray(state.info[self.privileged_key], obs["state"].dtype)
+            obs["state"] = jp.concatenate([obs["state"], value[None]])
         return state.replace(obs=obs)
 
     @property
@@ -104,8 +118,36 @@ def make_env(env_name: str, env_cfg: config_dict.ConfigDict, run_cfg: dict):
     env = Go1Joystick(TASKS[env_name], env_cfg, run_cfg.get("fall"))
     obs_cfg = run_cfg.get("obs")
     if obs_cfg is not None:
-        env = ActorObsWrapper(env, history_len=obs_cfg["history_len"], strip_linvel=obs_cfg["strip_linvel"])
+        env = ActorObsWrapper(env, history_len=obs_cfg["history_len"], strip_linvel=obs_cfg["strip_linvel"],
+                              privileged_key=privileged_key(run_cfg))
     return env
+
+
+def privileged_key(run_cfg: dict) -> str | None:
+    """state.info key a teacher run appends to its actor obs ("obs": {"privileged": true}), else None.
+
+    Only properties randomized through drdiag.envs.property_dr write the value into the obs at reset
+    (friction's own wrapper does not yet), so other DR types are refused rather than silently fed 0."""
+    if not (run_cfg.get("obs") or {}).get("privileged"):
+        return None
+    from drdiag.envs import property_dr  # local import: property_dr imports go1
+
+    dr = run_cfg.get("domain_randomization")
+    dr_type = dr.get("type") if isinstance(dr, dict) else None
+    if dr_type not in property_dr.REGION_TYPES:
+        raise ValueError(f"privileged obs needs a property_dr randomization {sorted(property_dr.REGION_TYPES)}, "
+                         f"got {dr_type!r}")
+    return property_dr.REGION_TYPES[dr_type].key
+
+
+def set_privileged(state: mjx_env.State, value: jax.Array, where: jax.Array | None = None) -> mjx_env.State:
+    """Write the true property value into the last slot of obs["state"] (single or batched State).
+    `where` (batched only): write only these envs."""
+    obs = dict(state.obs)
+    last = obs["state"][..., -1]
+    value = jp.asarray(value, obs["state"].dtype)
+    obs["state"] = obs["state"].at[..., -1].set(value if where is None else jp.where(where, value, last))
+    return state.replace(obs=obs)
 
 
 def set_fixed_command(state: mjx_env.State, vx: float) -> mjx_env.State:
