@@ -122,6 +122,10 @@ uv run python scripts/patch_run.py --run_dir runs/payload_h1_s0     # -> runs/pa
 # Per-fall diagnosis (needs eval/ falls from this code version and probe/probes.npz) -> <run_dir>/diagnose/
 uv run python scripts/m4_diagnose.py --run_dir runs/m3_friction_h15_s0
 uv run python scripts/m4_diagnose.py --run_dir runs/tiny --n_random 3 --extra_s 1  # CPU smoke
+
+# Recoverability: privileged teacher (sees the true value) from the same fall States -> <run_dir>/diagnose/teacher.parquet
+uv run python scripts/train.py --config configs/payload_teacher.json --run_dir runs/payload_teacher_s0
+uv run python scripts/m4_teacher.py --run_dir runs/payload_h15_s0 --teacher_dir runs/payload_teacher_s0
 ```
 
 Policies come from `drdiag.policies.mlp_history`: every layer's activations are returned, and an
