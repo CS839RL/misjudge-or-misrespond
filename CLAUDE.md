@@ -169,6 +169,8 @@ for the quick subset.
   `drdiag.xla_flags.set_replay_flags()` before jax starts (deterministic ops + autotuning off, so a
   fall collected in one process replays in another — 06 Q27); use `impl="jax"` (§3.1); verify
   bitwise-identical unpatched replays before trusting any diagnosis (INVALID must be 0).
+  On CPU the processor model is part of the device: XLA compiles for the host CPU, so falls
+  collected on one CPU model do not replay bitwise on another (checked via `provenance.cpu_model()`, 06 Q37).
 - **Patching once is not patching.** History stacking recomputes the estimate next step;
   GRU hidden state carries the old one. Re-apply the intervention every step.
 - **Intervention no-op test:** patching with the activation's own value must reproduce the
