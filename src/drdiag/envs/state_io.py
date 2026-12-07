@@ -33,6 +33,7 @@ def save_state(path: str | Path, state: Any, extras: dict | None = None, meta: d
             "versions": provenance.versions(),
             "git_commit": provenance.git_commit(),
             "device_kind": provenance.device_kind(),
+            "cpu_model": provenance.cpu_model(),
             **(meta or {}),
         },
     }
@@ -63,4 +64,9 @@ def check_replayable(meta: dict) -> None:
         raise RuntimeError(
             f"state saved on {meta['device_kind']}, replaying on {provenance.device_kind()}: "
             "bitwise replay is only promised on the same device kind"
+        )
+    if meta["device_kind"] == "cpu" and meta.get("cpu_model") not in (None, provenance.cpu_model()):
+        raise RuntimeError(
+            f"state saved on CPU {meta['cpu_model']!r}, replaying on {provenance.cpu_model()!r}: XLA compiles "
+            "for the host CPU, so bitwise replay needs the same processor model (06 Q37)"
         )

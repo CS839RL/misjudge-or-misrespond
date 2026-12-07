@@ -240,6 +240,15 @@ def diagnose(
     if collected_on and collected_on != {device} and not allow_other_device:
         raise ValueError(f"falls were collected on {collected_on}, this is {device}: replays are only "
                          "bitwise on the GPU model they were collected on")
+    if device == "cpu" and not allow_other_device:
+        cpu = provenance.cpu_model()
+        if "cpu_model" in falls:
+            if set(falls["cpu_model"]) != {cpu}:
+                raise ValueError(f"falls were collected on CPU {set(falls['cpu_model'])}, this is {cpu!r}: "
+                                 "on CPU, replays are only bitwise on the same processor model (06 Q37)")
+        else:
+            print(f"note: these falls predate CPU-model recording; replaying on {cpu!r}. If INVALID > 0, "
+                  "run on the machine that collected them (06 Q37)")
     missing = set(settings.layers) - set(probes_by_layer)
     if missing:
         raise ValueError(f"no probe for layers {sorted(missing)}")

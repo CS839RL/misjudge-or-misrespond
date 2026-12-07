@@ -1,6 +1,7 @@
 """What produced a result: package versions, git commit, device. Recorded with every run and saved state."""
 
 import os
+import platform
 import subprocess
 from importlib import metadata
 
@@ -27,3 +28,18 @@ def git_commit() -> str:
 
 def device_kind() -> str:
     return jax.devices()[0].device_kind
+
+
+def cpu_model() -> str:
+    """The processor's model name. On CPU, XLA compiles for the host's instruction set, so a fall
+    collected on one CPU model does not replay bitwise on another, though both report device kind
+    "cpu" (06 Q37)."""
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine() or "unknown"
+

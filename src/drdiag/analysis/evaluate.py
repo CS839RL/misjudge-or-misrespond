@@ -84,6 +84,7 @@ def evaluate(
     stepper = replay.Stepper(penv.venv, env.unwrapped, policy)  # every pass uses this one program
     reset_at = jax.jit(penv.venv.reset_at)
     rid, device, commit = run_id(record), provenance.device_kind(), provenance.git_commit()
+    cpu = provenance.cpu_model()  # with device "cpu", replays must also match this (06 Q37)
 
     # Labels and tables use the configured values exactly; the simulator gets float32. (In float32,
     # 0.8 is 0.80000001, which the region test would call beyond a [., 0.8] training range.)
@@ -116,7 +117,7 @@ def evaluate(
                 "fall_time_s": (f + 1) * dt if f >= 0 else np.nan,
                 "survived_s": (f + 1) * dt if f >= 0 else num_steps * dt,
                 "tracking_err_mps": float(track[i]), "commands": commands, "eval_seed": seed,
-                "device_kind": device, "git_commit": commit,
+                "device_kind": device, "cpu_model": cpu, "git_commit": commit,
             })
         if not (first >= 0).any():
             continue
@@ -151,7 +152,7 @@ def evaluate(
                     "has_state": bool(has[i]), "save_index": int(targets[k, i]) if has[i] else None,
                     "state_file": str(path.relative_to(out_dir)) if has[i] else None,
                     "replay_reproduced": bool(rfirst[i] == n - 1) if has[i] else None,
-                    "device_kind": device, "git_commit": commit,
+                    "device_kind": device, "cpu_model": cpu, "git_commit": commit,
                 })
         print(f"batch {b}: {len(ep)} episodes, {(first >= 0).sum()} falls ({time.monotonic() - t_start:.0f} s)")
 
@@ -160,7 +161,7 @@ def evaluate(
     falls_df.to_parquet(out_dir / "falls.parquet", index=False)
     summary = summarize(episodes_df, falls_df)
     summary.update({
-        "run_id": rid, "device_kind": device, "git_commit": commit, "versions": provenance.versions(),
+        "run_id": rid, "device_kind": device, "cpu_model": cpu, "git_commit": commit, "versions": provenance.versions(),
         "settings": {"values": [float(v) for v in values], "episodes_per_value": episodes_per_value,
                      "seconds": seconds, "deltas_s": list(deltas_s), "commands": commands, "vx": vx,
                      "seed": seed, "batch_size": batch_size, "stepper": replay.STEPPER_VERSION,
