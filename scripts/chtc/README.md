@@ -12,7 +12,7 @@ each job ships the project code (a committed snapshot) alongside it.
 | `run.sh` | Job wrapper: unpacks the code, logs the GPU, runs a script |
 | `m2_determinism.sub` | The M2 determinism checks on one GPU |
 | `train.sub` | Train a config (`CONFIG=`, `SEEDS=`, default 0–2), one GPU job each; resumable |
-| `eval.sub` | Evaluation sweep + fall collection for one trained run |
+| `eval.sub` | Evaluation sweep + fall collection, one job per run in `RUNS` (default: the three RMA teachers) |
 | `m4.sub` | The whole M4 chain per run (`scripts/m4_pipeline.py`): falls, probes, decodability, patching, diagnosis along both directions, summary |
 | `rma.sub` | RMA per seed (`scripts/rma_pipeline.py`): adaptation module from a trained teacher, M4 on the student, teacher check on that seed's MLP falls |
 
@@ -93,7 +93,7 @@ training continues from its newest checkpoint (to resume only some seeds, edit t
 ## Evaluate + collect falls (M3)
 
 ```bash
-condor_submit scripts/chtc/eval.sub RUN=m3_friction_h1_s0
+condor_submit scripts/chtc/eval.sub NETID=<netid> RUNS=m3_friction_h1_s0
 ```
 
 Results come back as `out/<run>_eval/`: `summary.json` (fall rate per friction value and region, INVALID
