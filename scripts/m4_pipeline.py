@@ -16,8 +16,10 @@ failing step (exit code 1 from eval or a diagnosis = INVALID replays: a determin
     python scripts/m4_pipeline.py --run_dir RUN --out_dir OUT
     python scripts/m4_pipeline.py --run_dir RUN --out_dir OUT --steps diagnose,summary --force
 
-Defaults are the friction settings of docs/06 Q28 (patch recipients μ 0.2 / 0.45, decode ranges
-0–0.45 and 0.45–0.8); pass --recipients/--targets/--decode_ranges for other properties.
+Patch recipients / targets and decode ranges come from, in order: the command line, the run config's
+optional "m4" section ({"recipients": "3,7.95", "targets": "...", "decode_ranges": "0:7.5,7.5:15"}),
+the friction settings of docs/06 Q28 (recipients μ 0.2 / 0.45, decode ranges 0–0.45 and 0.45–0.8).
+An RMA student inherits its teacher's run config, so the teacher config's "m4" section applies to it.
 """
 
 import argparse
@@ -29,6 +31,7 @@ import sys
 import time
 from pathlib import Path
 
+FRICTION_DEFAULTS = {"recipients": "0.2,0.45", "targets": "0.14,0.2,0.3,0.45,0.6", "decode_ranges": "0:0.45,0.45:0.8"}
 STEPS = ("eval", "probe", "decode", "patch", "diagnose", "diagnose_meandiff", "summary")
 
 
@@ -38,11 +41,11 @@ def main() -> None:
     p.add_argument("--out_dir", required=True)
     p.add_argument("--steps", default=",".join(STEPS))
     p.add_argument("--force", action="store_true", help="rerun the listed steps even if their output exists")
-    p.add_argument("--recipients", default="0.2,0.45")
-    p.add_argument("--targets", default="0.14,0.2,0.3,0.45,0.6")
+    p.add_argument("--recipients")
+    p.add_argument("--targets")
     p.add_argument("--patch_random", type=int, default=20)
     p.add_argument("--max_envs", type=int, default=6144, help="patch_run envs per batch")
-    p.add_argument("--decode_ranges", default="0:0.45,0.45:0.8")
+    p.add_argument("--decode_ranges")
     p.add_argument("--diag_random", type=int, default=10)
     p.add_argument("--diag_deltas", default="0.5,1.0")
     p.add_argument("--layers", help="layers to patch / diagnose (default input,h0,h1,h2; RMA student: z,a1,h0,h1,h2)")
@@ -54,6 +57,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy(run / "config.json", out / "config.json")
     cfg = json.loads((run / "config.json").read_text())["run_cfg"]
+    m4_cfg = cfg.get("m4", {})
+    for name, friction_default in FRICTION_DEFAULTS.items():
+        if getattr(args, name) is None:
+            setattr(args, name, str(m4_cfg.get(name, friction_default)))
+    print(f"recipients {args.recipients} | targets {args.targets} | decode ranges {args.decode_ranges}", flush=True)
     values = ",".join(str(v) for v in cfg["eval"]["values"])
     ranges = [r.split(":") for r in args.decode_ranges.split(",") if r]
     py = [sys.executable]

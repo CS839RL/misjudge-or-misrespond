@@ -108,3 +108,28 @@ def test_student_never_reads_the_true_value(nets):
     ta, _ = mlp_history.forward(teacher, (normalizer, t_policy), s.obs)
     tb, _ = mlp_history.forward(teacher, (normalizer, t_policy), obs)
     assert not np.allclose(np.asarray(ta), np.asarray(tb))
+
+
+@pytest.mark.parametrize("dr", [
+    {"type": "payload_regions", "train_range": [0.0, 15.0], "hole": [9.0, 11.0], "rare_band": [12.0, 13.5], "rho_rare": 0.05},
+    {"type": "motor_regions", "train_range": [0.45, 1.1], "hole": [0.6, 0.7], "rare_band": [0.45, 0.5], "rho_rare": 0.05},
+])
+def test_privileged_slot_tracks_payload_and_motor(dr):
+    from drdiag.envs import property_dr
+
+    cfg = {**RUN_CFG, "domain_randomization": dr}
+    env_cfg, _ = stock.resolve_configs(cfg)
+    env = go1.make_env(cfg["env_name"], env_cfg, cfg)
+    spec = property_dr.spec_for(dr, env.mj_model)
+    assert go1.property_info_key(cfg, env) == spec.key
+    venv = property_dr.wrap_for_training_from_config(env, dr, episode_length=8)
+    s = jax.jit(venv.reset)(jax.random.split(jax.random.PRNGKey(0), 4))
+    same = lambda s: np.allclose(np.asarray(s.obs[go1.PRIV_KEY][:, 0]), np.asarray(s.info[spec.key]))  # noqa: E731
+    assert same(s)
+    step = jax.jit(venv.step)
+    resets = 0
+    for _ in range(12):
+        s = step(s, jp.zeros((4, 12)))
+        resets += int(np.asarray(s.done).sum())
+        assert same(s)
+    assert resets > 0

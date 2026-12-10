@@ -156,6 +156,25 @@ uv run python scripts/m4_summary.py chtc_results/*_m4 chtc_results/rma_friction_
     --md chtc_results/summary_rma.md --teacher_checks chtc_results/rma_friction_s*/teacher_check/*.parquet
 ```
 
+## RMA for payload and motor strength (06 Q35)
+
+Same three stages; the student's patch / decode settings come from the teacher config's `"m4"` section.
+The MLP runs are on their owners' accounts, so the teacher check is skipped (`NO_MLP_CHECK=1`).
+
+```bash
+git pull && scripts/chtc/package_code.sh && mkdir -p logs out
+# 1. teachers (300M steps, ~30 min each)
+condor_submit scripts/chtc/train.sub NETID=<netid> CONFIG=rma_payload_teacher             # -> out/rma_payload_teacher_s{0,1,2}/
+condor_submit scripts/chtc/train.sub NETID=<netid> CONFIG=rma_motor_teacher               # -> out/rma_motor_teacher_s{0,1,2}/
+# 2. when a property's teachers are done: teacher evals (episode fall rates) + adaptation and M4 on the student
+condor_submit scripts/chtc/eval.sub NETID=<netid> "RUNS=rma_payload_teacher_s0, rma_payload_teacher_s1, rma_payload_teacher_s2"
+condor_submit scripts/chtc/rma.sub NETID=<netid> TEACHER=rma_payload_teacher OUTNAME=rma_payload NO_MLP_CHECK=1
+condor_submit scripts/chtc/eval.sub NETID=<netid> "RUNS=rma_motor_teacher_s0, rma_motor_teacher_s1, rma_motor_teacher_s2"
+condor_submit scripts/chtc/rma.sub NETID=<netid> TEACHER=rma_motor_teacher OUTNAME=rma_motor NO_MLP_CHECK=1
+```
+
+Results: `out/rma_{payload,motor}_teacher_s<k>_eval/` and `out/rma_{payload,motor}_s<k>/student_m4/`.
+
 ## When dependencies change
 
 ```bash

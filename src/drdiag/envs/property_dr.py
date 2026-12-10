@@ -1,7 +1,7 @@
 """Per-episode domain randomization of one hidden physical property (docs/03 §1, docs/06 Q18).
 
 The same pattern as `drdiag.envs.friction`, with the property pulled out into a small spec object
-so payload (and later motor strength) share one wrapper. `friction.py` is left as it is; friction
+so payload and motor strength share one wrapper. `friction.py` is left as it is; friction
 could move onto this module later without changing behaviour.
 
 A property spec says how to build the simulator model for one value of the property and where the
@@ -85,10 +85,38 @@ class Payload:
         )
 
 
+class MotorStrength:
+    """Motor strength k: every motor delivers k times the torque it nominally would (docs/06 Q6).
+
+    From Shivam's branch (shivam/motor-strength), unchanged. The Go1 actuators are MuJoCo position
+    servos, torque = Kp * (ctrl - q), clipped to the torque limit (Kp in gainprm[0], -Kp in
+    biasprm[1], biasprm[2] = -Kv = 0). Strength k scales the servo gain and the torque limit of all
+    12 motors by the same k: below the limit the delivered torque is k times the nominal, at the
+    limit it is k times the nominal limit. The env's Kd is passive joint damping (dof_damping), not
+    part of the motor, and stays nominal. k = 1 is the nominal model.
+    """
+
+    name = "motor"
+    key = "motor_k"
+    unit = "x nominal"
+
+    def __init__(self, mj_model: mujoco.MjModel):
+        del mj_model  # every actuator is a motor; nothing to look up
+
+    def apply(self, model: mjx.Model, value: jax.Array) -> mjx.Model:
+        k = jp.asarray(value, jp.float32)
+        return model.replace(
+            actuator_gainprm=model.actuator_gainprm.at[:, 0].multiply(k),
+            actuator_biasprm=model.actuator_biasprm.at[:, 1:3].multiply(k),
+            actuator_forcerange=model.actuator_forcerange * k,
+        )
+
+
 # Config "domain_randomization.type" -> property spec class. Friction keeps its own wrapper
 # (drdiag.envs.friction, type "friction_regions").
 REGION_TYPES: dict[str, Callable[[mujoco.MjModel], PropertySpec]] = {
     "payload_regions": Payload,
+    "motor_regions": MotorStrength,
 }
 
 

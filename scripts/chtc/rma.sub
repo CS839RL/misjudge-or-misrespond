@@ -11,6 +11,12 @@
 #   condor_submit scripts/chtc/rma.sub NETID=<netid> SEEDS=0 NO_MLP_CHECK=1  # skip the teacher check (no MLP dirs sent)
 #   condor_submit scripts/chtc/rma.sub NETID=<netid> SEEDS=0 RESUME=1      # continue an evicted job
 # Results: out/<OUTNAME>_s<SEED>/ with student/ (run dir), student_m4/ (summary.txt ...), teacher_check/.
+#
+# Payload / motor strength (docs/06 Q35): teachers from configs/rma_payload_teacher.json / rma_motor_teacher.json
+# (train.sub CONFIG=...). The MLP runs live with their owners, so skip the teacher check:
+#   condor_submit scripts/chtc/rma.sub NETID=<netid> TEACHER=rma_payload_teacher OUTNAME=rma_payload NO_MLP_CHECK=1
+#   condor_submit scripts/chtc/rma.sub NETID=<netid> TEACHER=rma_motor_teacher OUTNAME=rma_motor NO_MLP_CHECK=1
+# Patch / decode settings for the student come from the teacher config's "m4" section (m4_pipeline.py).
 
 if ! defined NETID
   NETID = CHANGE_ME
