@@ -109,7 +109,7 @@ result, not a tuning failure — so hole falls come from the dedicated sweep.)
 - [x] Friction rerun on all six pilots: decodability, patching (probe + mean-difference, 20 controls), diagnosis along both directions (CHTC, `scripts/m4_pipeline.py`); result: no μ estimate, A ≈ random (06 Q28 decided) — 2026-12-03
 - [ ] Friction MLP seeds 3–4 (H = 15, H = 1) trained + M4 (5 seeds, CLAUDE.md §7)
 - [~] RMA for friction (06 Q33): teacher, adaptation module (DAgger, `scripts/rma_adapt.py`), student with explicit estimate `z`, M4 on the student incl. exact ẑ → μ swap, `scripts/rma_pipeline.py` + `scripts/chtc/rma.sub`; ran on CHTC, 3 seeds, 0 INVALID; teacher vs student episode fall rates (06 Q33 result) — 2026-12-06
-- [~] RMA for payload and motor strength (06 Q35): motor spec on this branch, teacher configs with an `"m4"` section, CPU end-to-end passes for both (0 INVALID); to run on CHTC — 2026-12-10
+- [~] RMA for payload and motor strength (06 Q35): motor spec on this branch, teacher configs with an `"m4"` section, CPU end-to-end passes for both (0 INVALID); payload ran on CHTC (3 seeds): accurate estimate, teacher = student fall rate; motor running — 2026-12-10
 - [ ] First label table for hole and beyond falls with all recorded fields
 
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
