@@ -111,7 +111,7 @@ result, not a tuning failure — so hole falls come from the dedicated sweep.)
 - [~] RMA for friction (06 Q33): teacher, adaptation module (DAgger, `scripts/rma_adapt.py`), student with explicit estimate `z`, M4 on the student incl. exact ẑ → μ swap, `scripts/rma_pipeline.py` + `scripts/chtc/rma.sub`; ran on CHTC, 3 seeds, 0 INVALID; teacher vs student episode fall rates (06 Q33 result) — 2026-12-06
 - [~] RMA for payload and motor strength (06 Q35): motor spec on this branch, teacher configs with an `"m4"` section, CPU end-to-end passes for both (0 INVALID); payload ran on CHTC (3 seeds): accurate estimate, teacher = student fall rate; motor (3 seeds): estimate wrong at falls, perfect estimate removes ~6% of beyond falls — 2026-12-10
 - [~] Fix experiments without widening the range (06 Q36): pessimistic estimate (z offset), command limiting, rare-band oversampling — ran (60 CHTC jobs, 0 INVALID): command limiting and rare-band oversampling cut falls for every property; cautious estimate helps motor only — 2026-12-11
-- [~] Closed-loop command supervisor on the RMA students' own estimate (06 Q37): built, CPU checks pass; 9 CHTC jobs to run — 2026-12-11
+- [x] Closed-loop command supervisor on the RMA students' own estimate (06 Q37): beyond range it recovers 89% (friction) and 84% (motor) of the always-slow fall reduction with little slowing at easy values; no gain for falls in the first second (rare band, payload) — 2026-12-11
 - [ ] First label table for hole and beyond falls with all recorded fields
 
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
