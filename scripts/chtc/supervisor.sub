@@ -1,0 +1,49 @@
+# Closed-loop command supervisor (docs/06 Q37; scripts/supervisor_eval.py): one job per RMA student, each
+# running the evaluation grid always-fast, always-slow and supervised over the same episodes. From the repo root:
+#   scripts/chtc/package_code.sh && mkdir -p logs out
+#   condor_submit scripts/chtc/supervisor.sub NETID=<netid>                 # the nine RMA students
+#   condor_submit scripts/chtc/supervisor.sub NETID=<netid> RUNS=rma_motor_s0
+# Needs out/<RUN>/student/ (config.json, params.pkl). Results: out/supervisor/<RUN>/ (episodes.parquet, summary.json).
+
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
+if ! defined RUNS
+  RUNS = rma_friction_s0, rma_friction_s1, rma_friction_s2, rma_motor_s0, rma_motor_s1, rma_motor_s2, rma_payload_s0, rma_payload_s1, rma_payload_s2
+endif
+# Same GPU model as the Q36 evaluations, so "fast" and "slow" reproduce them episode by episode.
+if ! defined GPU_MODEL
+  GPU_MODEL = NVIDIA A100-SXM4-80GB
+endif
+
+universe        = container
+container_image = $(IMAGE_URL)
+executable      = scripts/chtc/run.sh
+# config.json and params.pkl arrive in the job's top directory, so the run dir is "."
+arguments            = scripts/supervisor_eval.py --run_dir . --out_dir out/supervisor/$(RUN)
+transfer_input_files = drdiag_code.tar.gz, out/$(RUN)/student/config.json, out/$(RUN)/student/params.pkl
+transfer_output_files = out
+
+request_gpus        = 1
+gpus_minimum_memory = 40G
+require_gpus        = (DeviceName == "$(GPU_MODEL)")
++WantGPULab         = true
++GPUJobLength       = "short"
+
+request_cpus   = 4
+request_memory = 32GB
+request_disk   = 20GB
+
+log    = logs/supervisor_$(RUN)_$(Cluster).log
+output = logs/supervisor_$(RUN)_$(Cluster).out
+error  = logs/supervisor_$(RUN)_$(Cluster).err
+stream_output = true
+stream_error  = true
+
+queue RUN in ($(RUNS))

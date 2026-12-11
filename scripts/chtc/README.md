@@ -14,6 +14,7 @@ each job ships the project code (a committed snapshot) alongside it.
 | `train.sub` | Train a config (`CONFIG=`, `SEEDS=`, default 0–2), one GPU job each; resumable |
 | `fixes.sub` | Fix experiments A + B (06 Q36): one evaluation per line of `fixes_jobs.txt` (z offset, fixed command) |
 | `train_eval.sub` | Fix experiment C (06 Q36): train a config then evaluate it, one job per line of `train_eval_jobs.txt` |
+| `supervisor.sub` | Closed-loop command supervisor (06 Q37): always-fast / always-slow / supervised per RMA student |
 | `eval.sub` | Evaluation sweep + fall collection, one job per run in `RUNS` (default: the three RMA teachers) |
 | `m4.sub` | The whole M4 chain per run (`scripts/m4_pipeline.py`): falls, probes, decodability, patching, diagnosis along both directions, summary |
 | `rma.sub` | RMA per seed (`scripts/rma_pipeline.py`): adaptation module from a trained teacher, M4 on the student, teacher check on that seed's MLP falls |
