@@ -1,0 +1,56 @@
+# Fix experiment C (docs/06 Q36): train a config, then evaluate it, one job per (config, seed), on the fixed
+# A100-80GB so the evaluation compares episode by episode with the earlier ones. From the repo root:
+#   scripts/chtc/package_code.sh && mkdir -p logs out
+#   condor_submit scripts/chtc/train_eval.sub NETID=<netid>        # every "CONFIG SEED" line of JOBS (default below: 12 jobs)
+#   condor_submit scripts/chtc/train_eval.sub NETID=<netid> JOBS=my_jobs.txt
+# Results: out/<CONFIG>_s<SEED>/ (run dir) and out/<CONFIG>_s<SEED>_eval/ (episodes.parquet, summary.json).
+# A resubmitted job resumes training from the newest checkpoint (RESUME=1 sends the run dir back in).
+
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
+if ! defined JOBS
+  JOBS = scripts/chtc/train_eval_jobs.txt
+endif
+if ! defined GPU_MODEL
+  GPU_MODEL = NVIDIA A100-SXM4-80GB
+endif
+
+RUN = $(CONFIG)_s$(SEED)
+
+universe        = container
+container_image = $(IMAGE_URL)
+executable      = scripts/chtc/run.sh
+arguments       = scripts/train_eval.py --config configs/$(CONFIG).json --seed $(SEED) --run_dir out/$(RUN) --eval_dir out/$(RUN)_eval
+if defined RESUME
+  transfer_input_files = drdiag_code.tar.gz, out/$(RUN)
+  environment          = "DRDIAG_RESTORE=$(RUN)"
+else
+  transfer_input_files = drdiag_code.tar.gz
+endif
+transfer_output_files   = out
+when_to_transfer_output = ON_EXIT_OR_EVICT
+
+request_gpus        = 1
+gpus_minimum_memory = 40G
+require_gpus        = (DeviceName == "$(GPU_MODEL)")
++WantGPULab         = true
++GPUJobLength       = "short"
+
+request_cpus   = 4
+request_memory = 32GB
+request_disk   = 20GB
+
+log    = logs/train_eval_$(RUN)_$(Cluster).log
+output = logs/train_eval_$(RUN)_$(Cluster).out
+error  = logs/train_eval_$(RUN)_$(Cluster).err
+stream_output = true
+stream_error  = true
+
+queue CONFIG, SEED from $(JOBS)

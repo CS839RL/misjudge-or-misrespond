@@ -63,8 +63,14 @@ def evaluate(
     batch_size: int = 2048,
     seed: int = 0,
     settle_s: float = 1.0,
+    layer_offset: tuple[str, float] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Runs the sweep, writes episodes.parquet, falls.parquet, states/*.pkl and summary.json."""
+    """Runs the sweep, writes episodes.parquet, falls.parquet, states/*.pkl and summary.json.
+
+    layer_offset = (layer, c): add c to a 1-d layer at every step of every episode (e.g. an RMA
+    student's estimate z: a pessimistic estimate, docs/06 Q36). Done with the Stepper's patch slot
+    (zero probe weight, target c: h -> h + c), so the program is the one every other evaluation and
+    replay uses; fall States are collected and replayed with the same offset."""
     if commands not in ("random", "fixed"):
         raise ValueError("commands must be 'random' or 'fixed'")
     out_dir = Path(out_dir)
@@ -82,6 +88,17 @@ def evaluate(
     num_steps = int(round(seconds / dt))
     n_back = [int(round(d / dt)) for d in deltas_s]
     stepper = replay.Stepper(penv.venv, env.unwrapped, policy)  # every pass uses this one program
+
+    def offset_patch(state):
+        if layer_offset is None:
+            return None
+        layer, c = layer_offset
+        d = stepper.layer_dims(state)[layer]
+        if d != 1:
+            raise ValueError(f"layer_offset needs a 1-d layer, {layer} has {d} units")
+        n = state.done.shape[0]
+        return replay.set_reading(stepper.off(state), layer, np.zeros(d), 0.0, np.full(n, c), np.ones(n, bool),
+                                  u=np.ones(d), scale=1.0)
     reset_at = jax.jit(penv.venv.reset_at)
     rid, device, commit = run_id(record), provenance.device_kind(), provenance.git_commit()
 
@@ -99,8 +116,9 @@ def evaluate(
         state0 = reset_at(keys, jp.asarray(vals, jp.float32))
         if commands == "fixed":
             state0 = go1.set_fixed_command(state0, vx)
+        patch = offset_patch(state0)
 
-        _, out = stepper.run(state0, num_steps)
+        _, out = stepper.run(state0, num_steps, patch)
         fell = out["done"]
         err = np.linalg.norm(out["linvel"][..., :2] - out["command"][..., :2], axis=-1)
         first = replay.first_done(fell)  # trajectory index of the fall, −1 = no fall
@@ -115,7 +133,9 @@ def evaluate(
                 "episode": int(e), "batch": b, "env_index": i, "fell": f >= 0,
                 "fall_time_s": (f + 1) * dt if f >= 0 else np.nan,
                 "survived_s": (f + 1) * dt if f >= 0 else num_steps * dt,
-                "tracking_err_mps": float(track[i]), "commands": commands, "eval_seed": seed,
+                "tracking_err_mps": float(track[i]), "commands": commands, "vx": vx if commands == "fixed" else np.nan,
+                "offset_layer": layer_offset[0] if layer_offset else None,
+                "offset": float(layer_offset[1]) if layer_offset else 0.0, "eval_seed": seed,
                 "device_kind": device, "git_commit": commit,
             })
         if not (first >= 0).any():
@@ -126,7 +146,7 @@ def evaluate(
         # Second pass, identical steps; copy each env's State when it reaches its save index.
         snaps, s = [state0] * len(n_back), state0
         for t in range(int(targets.max()) + 1):
-            s, _ = stepper.step(s)
+            s, _ = stepper.step(s, patch)
             for k in range(len(n_back)):
                 if (targets[k] == t).any():
                     snaps[k] = _keep_where(jp.asarray(targets[k] == t), s, snaps[k])
@@ -141,7 +161,7 @@ def evaluate(
                       "stepper": replay.STEPPER_VERSION, "patch_layers": list(stepper.patch_layers(state0)),
                       "xla_replay_flags": xla_flags.active_replay_flags()},
             )
-            rfell = stepper.run(snaps[k], n)[1]["done"]
+            rfell = stepper.run(snaps[k], n, patch)[1]["done"]
             rfirst = replay.first_done(rfell)
             for i in np.flatnonzero(first >= 0):
                 falls.append({
@@ -164,6 +184,7 @@ def evaluate(
         "settings": {"values": [float(v) for v in values], "episodes_per_value": episodes_per_value,
                      "seconds": seconds, "deltas_s": list(deltas_s), "commands": commands, "vx": vx,
                      "seed": seed, "batch_size": batch_size, "stepper": replay.STEPPER_VERSION,
+                     "layer_offset": list(layer_offset) if layer_offset else None,
                      "xla_replay_flags": xla_flags.active_replay_flags()},
         "wall_s": round(time.monotonic() - t_start, 1),
     })

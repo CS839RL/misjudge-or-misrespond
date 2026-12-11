@@ -12,6 +12,8 @@ each job ships the project code (a committed snapshot) alongside it.
 | `run.sh` | Job wrapper: unpacks the code, logs the GPU, runs a script |
 | `m2_determinism.sub` | The M2 determinism checks on one GPU |
 | `train.sub` | Train a config (`CONFIG=`, `SEEDS=`, default 0–2), one GPU job each; resumable |
+| `fixes.sub` | Fix experiments A + B (06 Q36): one evaluation per line of `fixes_jobs.txt` (z offset, fixed command) |
+| `train_eval.sub` | Fix experiment C (06 Q36): train a config then evaluate it, one job per line of `train_eval_jobs.txt` |
 | `eval.sub` | Evaluation sweep + fall collection, one job per run in `RUNS` (default: the three RMA teachers) |
 | `m4.sub` | The whole M4 chain per run (`scripts/m4_pipeline.py`): falls, probes, decodability, patching, diagnosis along both directions, summary |
 | `rma.sub` | RMA per seed (`scripts/rma_pipeline.py`): adaptation module from a trained teacher, M4 on the student, teacher check on that seed's MLP falls |
@@ -174,6 +176,16 @@ condor_submit scripts/chtc/rma.sub NETID=<netid> TEACHER=rma_motor_teacher OUTNA
 ```
 
 Results: `out/rma_{payload,motor}_teacher_s<k>_eval/` and `out/rma_{payload,motor}_s<k>/student_m4/`.
+
+## Fix experiments (06 Q36)
+
+```bash
+git pull && scripts/chtc/package_code.sh && mkdir -p logs out
+condor_submit scripts/chtc/fixes.sub NETID=<netid>        # 48 evals: z offset (A), command 1.0 vs 0.5 m/s (B) -> out/fixes/<NAME>/
+condor_submit scripts/chtc/train_eval.sub NETID=<netid>   # 12 jobs: rho_rare = 1 teachers + H = 1 MLP, train then eval (C)
+```
+
+Results: `out/fixes/` and `out/*_rho1_s<k>_eval/`.
 
 ## When dependencies change
 

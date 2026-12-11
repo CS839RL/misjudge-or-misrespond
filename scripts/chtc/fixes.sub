@@ -1,0 +1,52 @@
+# Fix experiments A and B (docs/06 Q36): evaluation sweeps with a changed policy input, one job per line of JOBS
+# (default scripts/chtc/fixes_jobs.txt, 48 jobs; columns NAME RUN COMMANDS VX Z_OFFSET):
+#   A  pessimistic estimate: an RMA student with a constant offset on its estimate z at every step
+#      (friction / motor −0.05 and −0.1, payload +1 and +2 kg), random commands as the plain student evals
+#   B  command limiting: fixed forward command 1.0 vs 0.5 m/s, for the RMA students and the friction MLPs
+# Each run needs out/<RUN>/config.json + params.pkl on the submit node. Same GPU model and episode keys as the
+# earlier evaluations, so results compare episode by episode. From the repo root:
+#   scripts/chtc/package_code.sh && mkdir -p logs out
+#   condor_submit scripts/chtc/fixes.sub NETID=<netid>
+# Results: out/fixes/<NAME>/ (episodes.parquet, falls.parquet, summary.json; fall States in states/).
+
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
+if ! defined JOBS
+  JOBS = scripts/chtc/fixes_jobs.txt
+endif
+if ! defined GPU_MODEL
+  GPU_MODEL = NVIDIA A100-SXM4-80GB
+endif
+
+universe        = container
+container_image = $(IMAGE_URL)
+executable      = scripts/chtc/run.sh
+# config.json and params.pkl arrive in the job's top directory, so the run dir is "."
+arguments            = scripts/m3_eval.py --run_dir . --out_dir out/fixes/$(NAME) --commands $(COMMANDS) --vx $(VX) --z_offset $(Z_OFFSET)
+transfer_input_files = drdiag_code.tar.gz, out/$(RUN)/config.json, out/$(RUN)/params.pkl
+transfer_output_files = out
+
+request_gpus        = 1
+gpus_minimum_memory = 40G
+require_gpus        = (DeviceName == "$(GPU_MODEL)")
++WantGPULab         = true
++GPUJobLength       = "short"
+
+request_cpus   = 4
+request_memory = 32GB
+request_disk   = 20GB
+
+log    = logs/fix_$(NAME)_$(Cluster).log
+output = logs/fix_$(NAME)_$(Cluster).out
+error  = logs/fix_$(NAME)_$(Cluster).err
+stream_output = true
+stream_error  = true
+
+queue NAME, RUN, COMMANDS, VX, Z_OFFSET from $(JOBS)

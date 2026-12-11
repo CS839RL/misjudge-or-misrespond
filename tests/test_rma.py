@@ -133,3 +133,17 @@ def test_privileged_slot_tracks_payload_and_motor(dr):
         resets += int(np.asarray(s.done).sum())
         assert same(s)
     assert resets > 0
+
+
+def test_estimate_offset_slot_adds_a_constant(nets):
+    """evaluate(layer_offset=("z", c)): the slot with zero weight and target c gives z -> z + c."""
+    _, student, normalizer, _, s_policy, s, _ = nets
+    _, acts0 = mlp_history.forward(student, (normalizer, s_policy), s.obs)
+    c = -0.1
+    slot = replay.set_reading({"z": replay.off_slot(4, 1)}, "z", np.zeros(1), 0.0, np.full(4, c), np.ones(4, bool),
+                              u=np.ones(1), scale=1.0)["z"]
+    a1, acts1 = mlp_history.forward(student, (normalizer, s_policy), s.obs,
+                                    (iv.Intervention(layer="z", fn=replay._slot, args=slot),))
+    np.testing.assert_allclose(np.asarray(acts1["z"]), np.asarray(acts0["z"]) + c, atol=1e-6)
+    a2, _ = mlp_history.forward(student, (normalizer, s_policy), s.obs, iv.replace("z", acts0["z"] + c))
+    np.testing.assert_allclose(np.asarray(a1), np.asarray(a2), atol=1e-5)
