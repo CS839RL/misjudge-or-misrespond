@@ -1,0 +1,70 @@
+{
+  "run_name": "motor_h1",
+  "milestone": "M3",
+  "purpose": "Motor-strength pilot, H = 1 control (no history). 200M steps (H = 1 walks at 200M, docs/06 Q23). Ranges v1 from the stock-policy walking calibration (docs/06 Q6).",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97,
+    "num_timesteps": 200000000,
+    "num_evals": 11
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 1
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": {
+    "type": "motor_regions",
+    "train_range": [
+      0.45,
+      1.1
+    ],
+    "hole": [
+      0.6,
+      0.7
+    ],
+    "rare_band": [
+      0.45,
+      0.5
+    ],
+    "rho_rare": 0.05
+  },
+  "eval": {
+    "values": [
+      0.3,
+      0.35,
+      0.4,
+      0.425,
+      0.45,
+      0.475,
+      0.5,
+      0.55,
+      0.6,
+      0.625,
+      0.65,
+      0.675,
+      0.7,
+      0.75,
+      0.85,
+      1.0,
+      1.1,
+      1.2
+    ],
+    "episodes_per_value": 128,
+    "seconds": 20.0,
+    "commands": "random",
+    "deltas_s": [
+      0.25,
+      0.5,
+      1.0
+    ]
+  },
+  "seed": 0
+}

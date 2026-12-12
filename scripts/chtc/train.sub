@@ -4,17 +4,29 @@
 #   condor_submit scripts/chtc/train.sub                              # CONFIG below, seeds 0 1 2
 #   condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h1
 #   condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h15 RESUME=1   # continue cut-off runs from out/<run>/
+#   condor_submit scripts/chtc/train.sub CONFIG=m0_stock_go1 SEEDS=0        # only some seeds
 # Each run comes back as out/<CONFIG>_s<SEED>/ (config.json, params.pkl, progress.jsonl, checkpoints/).
 # Runs always start with --resume, so a resubmitted job continues from its newest checkpoint.
 
-NETID  = CHANGE_ME
-IMAGE  = drdiag_v1.sif
-CONFIG = m3_friction_h15
+# Defaults only: NAME=value on the condor_submit command line is set before this file is read, so a
+# plain assignment here would overwrite it.
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
+if ! defined CONFIG
+  CONFIG = m3_friction_h15
+endif
+if ! defined SEEDS
+  SEEDS = 0, 1, 2
+endif
 
 RUN = $(CONFIG)_s$(SEED)
 
 universe        = container
-container_image = osdf:///chtc/staging/$(NETID)/$(IMAGE)
+container_image = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
 
 executable = scripts/chtc/run.sh
 arguments  = scripts/train.py --config configs/$(CONFIG).json --seed $(SEED) --run_dir out/$(RUN) --resume
@@ -41,4 +53,4 @@ log    = logs/train_$(RUN)_$(Cluster).log
 output = logs/train_$(RUN)_$(Cluster).out
 error  = logs/train_$(RUN)_$(Cluster).err
 
-queue SEED in (0, 1, 2)
+queue SEED in ($(SEEDS))

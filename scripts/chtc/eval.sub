@@ -9,12 +9,18 @@
 # model is chosen, set GPU_MODEL (exactly as `condor_status ... -af CUDADeviceName` prints it) and
 # collect every fall used for diagnosis with it.
 
-NETID = CHANGE_ME
-IMAGE = drdiag_v1.sif
+# Defaults only: NAME=value on the condor_submit command line is set before this file is read, so a
+# plain assignment here would overwrite it.
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
 # GPU_MODEL = NVIDIA A100-SXM4-80GB
 
 universe        = container
-container_image = osdf:///chtc/staging/$(NETID)/$(IMAGE)
+container_image = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
 
 executable = scripts/chtc/run.sh
 # config.json and params.pkl arrive in the job's top directory, so the run dir is "."

@@ -4,7 +4,7 @@
 #   # then, inside the job:
 #   apptainer build drdiag_v1.sif drdiag.def
 #   apptainer test drdiag_v1.sif
-#   mv drdiag_v1.sif /staging/<netid>/
+#   mv drdiag_v1.sif /staging/<n>/<netid>/     # <n> = first letter of the NetID
 #   exit
 # Bump the version (drdiag_v2.sif, ...) whenever uv.lock -> requirements.txt changes, and update IMAGE
 # in the job submit files.
