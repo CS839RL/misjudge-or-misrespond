@@ -1,0 +1,12 @@
+rma_friction_teacher_rho1 0
+rma_friction_teacher_rho1 1
+rma_friction_teacher_rho1 2
+rma_payload_teacher_rho1 0
+rma_payload_teacher_rho1 1
+rma_payload_teacher_rho1 2
+rma_motor_teacher_rho1 0
+rma_motor_teacher_rho1 1
+rma_motor_teacher_rho1 2
+m3_friction_h1_rho1 0
+m3_friction_h1_rho1 1
+m3_friction_h1_rho1 2

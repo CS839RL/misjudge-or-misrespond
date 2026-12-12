@@ -95,15 +95,23 @@ result, not a tuning failure — so hole falls come from the dedicated sweep.)
 
 - [x] Activation recording → dataset (split by episode/seed) — Himil, `drdiag.analysis.record` (property-agnostic, works for friction) — 2026-11-20
 - [x] Per-layer ridge probes + controls (random-init net, shuffled labels); R² per region — Himil, `drdiag.analysis.probes`, `scripts/probe_run.py` — 2026-11-20
-- [ ] Probes on the six friction pilots (Colab, `notebooks/03_m4_friction.ipynb`)
+- [x] Probes on the six friction pilots (CHTC A100-80GB, `scripts/chtc/m4.sub`): no layer more readable than a random-init network (06 Q28) — 2026-12-03
 - [x] Probe weights converted to raw activation units; test: probe reads θ_true after Variant A patch — `probes.fit_probe`; `tests/test_diagnose.py` — 2026-11-23
 - [ ] Gait-phase signal from foot contacts (06 Q19); gait metrics
 - [ ] Targeted vs random-direction patching on common-region pairs → decisive layer (or the curve)
 - [ ] R3 check: probe at l+1 reads the patched value
 - [ ] Decide Q13 (random-direction control per fall), Q14 (recoverability teacher), Q15 (extra labels)
-- [ ] Recoverability teacher (privileged policy) trained
+- [~] Recoverability teacher (privileged policy): RMA teacher on [newest frame, true μ] (`configs/rma_friction_teacher.json`, `drdiag.policies.rma`), teacher check on saved falls (`scripts/teacher_check.py`); trained on CHTC (3 seeds, reward ≈ 27), teacher check on all six MLP runs' falls (06 Q38) — 2026-12-06
 - [~] Diagnosis pipeline: determinism check, teacher, Variant A, Variant B (both neighbours), whole-layer, clamp — done: determinism check, Variant A, matched random directions (Q13), clamp, OOD distance, at every layer, one compiled program (06 Q25), provisional labels (`drdiag.analysis.diagnose`, `scripts/m4_diagnose.py`); CPU end-to-end. Remaining: teacher, Variant B, whole-layer — 2026-11-23
-- [ ] Re-collect the friction falls with the patch-slot Stepper (stepper `slots-v1`; old States are refused) + hole sweep
+- [x] Re-collect the friction falls with the patch-slot Stepper — all six pilots on CHTC A100-80GB, 7165 fall States, 0 INVALID — 2026-12-03 (hole sweep still open)
+- [x] Population test of A vs its matched random directions over all falls, with the chance level of the per-fall MISJUDGMENT label (`diagnose.paired_saves`, `paired_saves.csv`; 06 Q28 (b)) — 2026-12-02
+- [x] Decodability check: linear + MLP probes refitted on a value subset, single samples and moving averages, trained vs random-init (`probes.decodability`, `scripts/decode_check.py`; 06 Q28 (a)) — 2026-12-02
+- [x] Friction rerun on all six pilots: decodability, patching (probe + mean-difference, 20 controls), diagnosis along both directions (CHTC, `scripts/m4_pipeline.py`); result: no μ estimate, A ≈ random (06 Q28 decided) — 2026-12-03
+- [ ] Friction MLP seeds 3–4 (H = 15, H = 1) trained + M4 (5 seeds, CLAUDE.md §7)
+- [~] RMA for friction (06 Q38): teacher, adaptation module (DAgger, `scripts/rma_adapt.py`), student with explicit estimate `z`, M4 on the student incl. exact ẑ → μ swap, `scripts/rma_pipeline.py` + `scripts/chtc/rma.sub`; ran on CHTC, 3 seeds, 0 INVALID; teacher vs student episode fall rates (06 Q38 result) — 2026-12-06
+- [~] RMA for payload and motor strength (06 Q39): motor spec on this branch, teacher configs with an `"m4"` section, CPU end-to-end passes for both (0 INVALID); payload ran on CHTC (3 seeds): accurate estimate, teacher = student fall rate; motor (3 seeds): estimate wrong at falls, perfect estimate removes ~6% of beyond falls — 2026-12-10
+- [~] Fix experiments without widening the range (06 Q40): pessimistic estimate (z offset), command limiting, rare-band oversampling — ran (60 CHTC jobs, 0 INVALID): command limiting and rare-band oversampling cut falls for every property; cautious estimate helps motor only — 2026-12-11
+- [x] Closed-loop command supervisor on the RMA students' own estimate (06 Q41): beyond range it recovers 89% (friction) and 84% (motor) of the always-slow fall reduction with little slowing at easy values; no gain for falls in the first second (rare band, payload) — 2026-12-11
 - [ ] First label table for hole and beyond falls with all recorded fields
 
 **Done when:** a first label table exists for hole and beyond falls with all recorded fields, and the
@@ -138,7 +146,7 @@ INVALID rate is 0.
 
 ## After the pilot
 
-- [ ] **M5** GRU (decide training stack, 06 Q2) and RMA; RMA ẑ→z ground truth vs Variant A agreement ≥ τ_agree
+- [ ] **M5** GRU (decide training stack, 06 Q2) and RMA for the other properties; RMA ẑ→z ground truth vs Variant A agreement ≥ τ_agree (friction RMA moved into M4, 06 Q38)
 - [ ] **M6** H sweep and seeds on CHTC; mass and motor strength (06 Q6) by their owners
 - [ ] **M7** Fixes (crossover; matched-fix rule 06 Q16), sensing-side ablations, baselines incl. blind oversampling
 - [ ] **M8** Analysis, figures from parquet, write-up
@@ -147,6 +155,11 @@ INVALID rate is 0.
 
 ## Log
 
+- **2026-12-06** — RMA for friction (06 Q38), because the MLP friction policies hold no μ estimate (06 Q28 decided): privileged obs slot `obs["mu"]` (`go1.PrivilegedObsWrapper`, filled by the DR wrappers at reset and on auto-reset), `drdiag.policies.rma` (teacher on [newest frame, μ]; student = adaptation module → `z` → teacher MLP, same policy interface so every M3/M4 script runs on it), `scripts/rma_adapt.py` (DAgger regression), exact ẑ → μ swap and random-estimate controls for 1-d layers in the diagnosis, `scripts/teacher_check.py` (teacher from the MLP runs' saved fall States), `scripts/rma_pipeline.py`, `scripts/chtc/rma.sub`; `train.sub` fixed (NETID override, staging path, SEEDS). `tests/test_rma.py`: slot tracks μ through auto-resets; student with z := μ acts like the teacher; student never reads μ. CPU end-to-end smoke of the whole chain passes (0 INVALID).
+- **2026-12-06** — RMA friction results, seeds 0–2 (06 Q38): the student has a real, causal μ estimate (z probe R² 0.78 vs 0.00 random-init; z moves the action fully), but a perfect estimate barely lowers falls — teacher vs student episode fall rate rare 6.6% vs 7.4% (n.s.), beyond 61.5% vs 65.2%; the H = 1 MLP (no estimate) falls as rarely as the teacher. Per-fall z := μ saves at the rate of random estimates. Low-friction falls: skill limit, not misjudgment. `eval.sub` modernised (RUNS queue).
+- **2026-12-03** — Friction M4 on all six pilots (CHTC A100-80GB, 7165 falls, 0 INVALID): no layer is more readable than a random-init network (μ ≤ 0.45: H = 15 input 0.15 / avg 0.33; hidden ≤ random); the MLP probe does not help; mean-difference patching moves the action 0.1–0.5 with the same size at the input; Variant A saves falls at the rate of matched random directions (11/128 cells p < 0.05, ~6 expected); MISJUDGMENT at chance. Fall States are 2–4× beyond the training p99 Mahalanobis. Reading: friction policies adapt without an internal μ estimate (06 Q28). Report: `m4_summary.py --md`.
+- **2026-12-02** — CHTC route for M4 (Colab had no GPU): `scripts/m4_pipeline.py` runs the whole chain per run (falls → probes → decodability → patching → diagnosis ×2 → summary, resumable), `scripts/chtc/m4.sub` one A100-80GB job per run, `scripts/m4_summary.py` pools over seeds. CPU end-to-end smoke passes. Fixed `m4_diagnose --direction meandiff` (the run record shadowed the `record` module, so meandiff always crashed).
+- **2026-12-02** — Merged `himil/patching` (mean-difference direction β, 20 random controls, Mahalanobis, rank test, `m4_diagnose --direction meandiff`) into the friction branch. Added the paired A-vs-random test over falls and the decodability check (06 Q28 (a), (b)); notebook 03 now runs all six friction pilots, both directions, Δ 0.5 / 1 s, 10 controls. Himil's `test_run_patching_untrained_policy` fails on his own branch on the Mac CPU (reading −0.034 for target 0).
 - **2026-11-26** — Motor diagnosis (merged M4): falls re-collected with the patch-slot Stepper, 0 INVALID; Variant A
   saves no more than matched random directions (H = 15 rare Δ 1 s: 48% vs 43%), nothing saves at Δ 0.25 s — at
   chance, like friction (06 Q30). Checkpoints archived to staging (one tar per run; staging has a 1000-file limit).

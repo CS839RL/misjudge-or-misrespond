@@ -41,6 +41,8 @@ def main() -> None:
     parser.add_argument("--deltas_s", type=float, nargs="+")
     parser.add_argument("--batch_size", type=int, default=2048, help="envs per rollout batch")
     parser.add_argument("--seed", type=int, default=0, help="evaluation seed (episode keys)")
+    parser.add_argument("--z_offset", type=float, default=0.0,
+                        help="RMA student: add this to the estimate z at every step (pessimistic estimate, 06 Q40)")
     args = parser.parse_args()
 
     env, networks, params, record = stock.load_networks(args.run_dir)
@@ -52,10 +54,17 @@ def main() -> None:
         sys.exit("no property values: give --values or an eval.values section in the run config")
 
     out_dir = Path(args.out_dir or Path(args.run_dir) / "eval")
+    layer_offset = None
+    if args.z_offset:
+        est = getattr(networks.policy_network, "estimate_layer", None)
+        if est is None:
+            sys.exit("--z_offset needs a policy with an explicit estimate layer (an RMA student)")
+        layer_offset = (est, args.z_offset)
     evaluate.evaluate(
         env, networks, params, record, out_dir,
         values=cfg["values"], episodes_per_value=cfg["episodes_per_value"], seconds=cfg["seconds"],
         deltas_s=cfg["deltas_s"], commands=cfg["commands"], vx=args.vx, batch_size=args.batch_size, seed=args.seed,
+        layer_offset=layer_offset,
     )
     summary = json.loads((out_dir / "summary.json").read_text())
     print(f"\n{summary['run_id']} on {summary['device_kind']} ({summary['wall_s']} s)")

@@ -1,0 +1,66 @@
+# The whole M4 chain for trained runs, one GPU job per run (scripts/m4_pipeline.py): fall collection,
+# probes, decodability, set-reading patches (probe + mean-difference), per-fall diagnosis along both
+# directions, summary. Falls are collected and replayed in the same job, so on the same GPU model.
+#
+# From the repo root on the submit node, with each run's config.json + params.pkl in out/<RUN>/:
+#   scripts/chtc/package_code.sh
+#   mkdir -p logs out
+#   condor_submit scripts/chtc/m4.sub NETID=<netid>                                  # all six friction pilots
+#   condor_submit scripts/chtc/m4.sub NETID=<netid> RUNS=m3_friction_h15_s0           # one run
+#   condor_submit scripts/chtc/m4.sub NETID=<netid> RUNS=m3_friction_h15_s1 RESUME=1  # continue an evicted job
+# Results come back as out/<RUN>_m4/ (summary.txt, pipeline.json, eval/, probe/, patch/, diagnose/,
+# diagnose_meandiff/). Exit code != 0: look at logs/m4_<RUN>_<cluster>.out (which step, and why).
+
+# Defaults only: NAME=value on the condor_submit command line is set before this file is read, so a
+# plain assignment here would overwrite it.
+if ! defined NETID
+  NETID = CHANGE_ME
+endif
+if ! defined IMAGE
+  IMAGE = drdiag_v1.sif
+endif
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
+if ! defined RUNS
+  RUNS = m3_friction_h15_s0, m3_friction_h15_s1, m3_friction_h15_s2, m3_friction_h1_s0, m3_friction_h1_s1, m3_friction_h1_s2
+endif
+# Every fall of a study is collected and replayed on this one model (CLAUDE.md §7); the motor diagnosis used it too.
+if ! defined GPU_MODEL
+  GPU_MODEL = NVIDIA A100-SXM4-80GB
+endif
+
+universe        = container
+container_image = $(IMAGE_URL)
+
+executable = scripts/chtc/run.sh
+# config.json and params.pkl arrive in the job's top directory, so the run dir is "."
+arguments  = scripts/m4_pipeline.py --run_dir . --out_dir out/$(RUN)_m4
+if defined RESUME
+  transfer_input_files = drdiag_code.tar.gz, out/$(RUN)/config.json, out/$(RUN)/params.pkl, out/$(RUN)_m4
+  environment          = "DRDIAG_RESTORE=$(RUN)_m4"
+else
+  transfer_input_files = drdiag_code.tar.gz, out/$(RUN)/config.json, out/$(RUN)/params.pkl
+endif
+transfer_output_files   = out
+# Bring back what exists if the job is evicted, so it can be resumed (RESUME=1); finished steps are skipped.
+when_to_transfer_output = ON_EXIT_OR_EVICT
+
+request_gpus        = 1
+gpus_minimum_memory = 40000
+require_gpus        = (DeviceName == "$(GPU_MODEL)")
++WantGPULab         = true
++GPUJobLength       = "short"
+
+request_cpus   = 8
+request_memory = 48GB
+request_disk   = 40GB
+
+log    = logs/m4_$(RUN)_$(Cluster).log
+output = logs/m4_$(RUN)_$(Cluster).out
+error  = logs/m4_$(RUN)_$(Cluster).err
+# Write .out/.err on the submit node while the job runs (tail -f works); otherwise they arrive at exit.
+stream_output = true
+stream_error  = true
+
+queue RUN in ($(RUNS))

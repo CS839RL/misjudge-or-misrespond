@@ -12,6 +12,7 @@ results/*
 checkpoints/
 wandb/
 runs/
+chtc_results/
 
 # OS / editors
 .DS_Store

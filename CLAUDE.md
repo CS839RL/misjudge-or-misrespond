@@ -48,7 +48,10 @@ widening the randomization range.
 - **M2 in progress:** MLP-H policy with activations + interventions (`drdiag.policies`), bit-identical
   to Brax's network; determinism checks pass on CPU and a Colab A100. Remaining: CHTC container + GPU run.
 - **M4 friction (branch `amogh/m4-friction`):** per-fall diagnosis (Variant A, random control, clamp) built
-  on Himil's probes/patching; teacher, Variant B, whole-layer to come.
+  on Himil's probes/patching; ran on all six pilots on CHTC (2026-12-03): the MLP friction policies hold no μ
+  estimate (no layer beats a random-init network; A saves no more than random) — `docs/06` Q28 decided. Friction
+  diagnosis moves to an RMA policy with an explicit estimate `z` + privileged-teacher check (`drdiag.policies.rma`,
+  `scripts/rma_pipeline.py`, `scripts/chtc/rma.sub`; `docs/06` Q38).
 - **M3 friction (branch `amogh/m3-friction`):** resumable training, pilot configs, evaluation sweep +
   fall collection, CHTC train/eval jobs — code done and tested on CPU; pilots running on Colab (h1 s0 walks; h15 needs ~1.1B to start walking; budget 2B — `docs/06` Q26).
 

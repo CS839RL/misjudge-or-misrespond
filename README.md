@@ -126,6 +126,14 @@ uv run python scripts/patch_run.py --run_dir runs/payload_h1_s0     # -> runs/pa
 
 # Per-fall diagnosis (needs eval/ falls from this code version and probe/probes.npz) -> <run_dir>/diagnose/
 uv run python scripts/m4_diagnose.py --run_dir runs/m3_friction_h15_s0
+uv run python scripts/m4_diagnose.py --run_dir runs/m3_friction_h15_s0 --direction meandiff --out_dir runs/m3_friction_h15_s0/diagnose_meandiff
+uv run python scripts/decode_check.py --run_dir runs/m3_friction_h15_s0     # is μ decodable at all for μ ≤ 0.45? (06 Q28)
+uv run python scripts/m4_pipeline.py --run_dir runs/m3_friction_h15_s0 --out_dir runs/m3_friction_h15_s0_m4   # whole M4 chain (CHTC: scripts/chtc/m4.sub)
+uv run python scripts/m4_summary.py runs/*_m4                                # summary, pooled over seeds
+uv run python scripts/m4_summary.py runs/*_m4 --md runs/m4_summary.md           # readable Markdown report
+# RMA (friction, 06 Q38): teacher -> student -> M4 on the student + teacher check on MLP falls (CHTC: train.sub, rma.sub)
+uv run python scripts/train.py --config configs/rma_friction_teacher.json --run_dir runs/rma_friction_teacher_s0
+uv run python scripts/rma_pipeline.py --teacher_dir runs/rma_friction_teacher_s0 --out_dir runs/rma_friction_s0 --mlp_runs runs/m3_friction_h15_s0
 uv run python scripts/m4_diagnose.py --run_dir runs/tiny --n_random 3 --extra_s 1  # CPU smoke
 
 # Recoverability: privileged teacher (sees the true value) from the same fall States -> <run_dir>/diagnose/teacher.parquet

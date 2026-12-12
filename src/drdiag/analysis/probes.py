@@ -170,6 +170,25 @@ def r2(y: np.ndarray, pred: np.ndarray) -> float:
     return float(1.0 - ss_res / ss_tot) if ss_tot > 0 else float("nan")
 
 
+def window_average(x: np.ndarray, meta: pd.DataFrame, window: int) -> np.ndarray:
+    """Causal moving average of rows over the last `window` recorded samples of the same episode
+    (fewer at the start of an episode). Rows may be in any order; `meta` needs episode and step.
+    An estimate the policy integrates over time may be readable only from such averages (06 Q28 (a))."""
+    x = np.asarray(x, dtype=np.float64)
+    if window <= 1:
+        return x.copy()
+    order = np.lexsort((meta["step"].to_numpy(), meta["episode"].to_numpy()))
+    ep = meta["episode"].to_numpy()[order]
+    xs = x[order]
+    cs = np.concatenate([np.zeros((1,) + xs.shape[1:]), np.cumsum(xs, axis=0)])
+    idx = np.arange(len(xs))
+    first = np.r_[0, np.flatnonzero(ep[1:] != ep[:-1]) + 1]
+    start = np.maximum(first[np.searchsorted(first, idx, side="right") - 1], idx - window + 1)
+    out = np.empty_like(xs)
+    out[order] = (cs[idx + 1] - cs[start]) / (idx + 1 - start)[:, None]
+    return out
+
+
 def shuffle_labels_by_episode(meta: pd.DataFrame, seed: int = 0) -> np.ndarray:
     """Permute values across episodes; every row of an episode gets the same shuffled value."""
     per_ep = meta.groupby("episode")["value"].first()
@@ -284,3 +303,50 @@ def load_probes(path) -> dict[str, Probe]:
     with np.load(path) as z:
         layers = sorted({k.split("__")[0] for k in z.files})
         return {l: Probe(w=z[f"{l}__w"], b=float(z[f"{l}__b"]), alpha=float(z[f"{l}__alpha"])) for l in layers}
+
+
+def decodability(
+    acts: Mapping[str, np.ndarray],
+    meta: pd.DataFrame,
+    control_acts: Mapping[str, np.ndarray] | None = None,
+    layers: Sequence[str] | None = None,
+    rows: np.ndarray | None = None,
+    windows: Sequence[int] = (1, 5, 15),
+    mlp_windows: Sequence[int] = (1, 15),
+    mlp_cfg: MLPProbeConfig = MLPProbeConfig(),
+    n_splits: int = 5,
+    seed: int = 0,
+) -> pd.DataFrame:
+    """Is the property decodable at all on a subset of rows (e.g. the low-μ range where it changes the
+    gait; 06 Q28 (a))? Probes are fitted on the subset itself, so a probe's bias from the rest of the
+    range does not count against it. Per (layer, source, probe, window): out-of-fold R², MAE and
+    Spearman ρ on held-out episodes. Sources: trained, random_init (if given), and shuffled labels
+    (linear only). Windows are causal moving averages over recorded samples (`window_average`);
+    the MLP runs only at `mlp_windows`."""
+    from scipy.stats import spearmanr
+
+    layers = tuple(layers) if layers is not None else tuple(acts)
+    rows = np.ones(len(meta), bool) if rows is None else np.asarray(rows, bool)
+    m = meta[rows].reset_index(drop=True)
+    y = m["value"].to_numpy(np.float64)
+    groups = m["episode"].to_numpy()
+    y_shuf = shuffle_labels_by_episode(m, seed)
+    sources = [("trained", acts)] + ([("random_init", control_acts)] if control_acts is not None else [])
+    out = []
+    for layer in layers:
+        for w in windows:
+            for source, a in sources:
+                x = window_average(np.asarray(a[layer])[rows], m, w)
+                fits = [("linear", y, fit_probe(x, y, groups, n_splits=n_splits).oof)]
+                if source == "trained":
+                    fits.append(("linear_shuffled", y_shuf, fit_probe(x, y_shuf, groups, n_splits=n_splits).oof))
+                if w in mlp_windows:
+                    fits.append(("mlp", y, fit_mlp_probe(x, y, groups, None, mlp_cfg, n_splits)[0]))
+                for probe, target, pred in fits:
+                    out.append({
+                        "layer": layer, "source": source, "probe": probe, "window": w,
+                        "r2": r2(target, pred), "mae": float(np.mean(np.abs(target - pred))),
+                        "spearman": float(spearmanr(target, pred).statistic),
+                        "rows": len(y), "episodes": int(len(np.unique(groups))),
+                    })
+    return pd.DataFrame(out)

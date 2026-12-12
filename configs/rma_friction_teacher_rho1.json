@@ -1,0 +1,86 @@
+{
+  "run_name": "rma_friction_teacher_rho1",
+  "milestone": "M4",
+  "purpose": "Fix experiment (docs/06 Q40): rma_friction_teacher with the rare band sampled at the common density (rho_rare 0.05 -> 1.0), nothing else changed. Fewer rare-band falls than the original = a better response exists and was under-trained (misresponse, acting-side fix); about as many = near a physical limit. RMA teacher for friction (docs/06 Q28, Q38): MLP on [newest actor-obs frame, true mu] (obs.privileged), same ranges/eval/fall rule as the m3 friction pilots; the env still stacks 15 frames so the student's adaptation module (scripts/rma_adapt.py) can read them. 300M steps: a ~46-d input trains like H = 1 (213M, reward 26.4).",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97,
+    "num_timesteps": 300000000,
+    "num_evals": 11,
+    "network_factory": {
+      "policy_kind": "rma_teacher",
+      "frame_size": 45,
+      "policy_hidden_layer_sizes": [
+        512,
+        256,
+        128
+      ],
+      "policy_obs_key": "state",
+      "value_hidden_layer_sizes": [
+        512,
+        256,
+        128
+      ],
+      "value_obs_key": "privileged_state"
+    }
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 15,
+    "privileged": true
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": {
+    "type": "friction_regions",
+    "train_range": [
+      0.14,
+      0.8
+    ],
+    "hole": [
+      0.22,
+      0.4
+    ],
+    "rare_band": [
+      0.14,
+      0.18
+    ],
+    "rho_rare": 1.0
+  },
+  "eval": {
+    "values": [
+      0.05,
+      0.08,
+      0.1,
+      0.12,
+      0.14,
+      0.16,
+      0.18,
+      0.2,
+      0.24,
+      0.28,
+      0.32,
+      0.36,
+      0.39,
+      0.45,
+      0.6,
+      0.8,
+      1.0
+    ],
+    "episodes_per_value": 128,
+    "seconds": 20.0,
+    "commands": "random",
+    "deltas_s": [
+      0.25,
+      0.5,
+      1.0
+    ]
+  },
+  "seed": 0
+}

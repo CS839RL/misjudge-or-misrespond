@@ -13,6 +13,7 @@ Writes to <run_dir>/diagnose/ (or --out_dir):
     outcomes.parquet   one row per (fall, Δ, condition, layer, random direction)
     labels.parquet     one row per (fall, Δ, layer): provisional label (diagnose.label)
     label_shares.csv   label shares per (layer, region, Δ)
+    paired_saves.csv   A vs matched random directions over all falls per (layer, region, Δ) (06 Q28)
 Exit code 1 if any unpatched replay fails to reproduce its fall (INVALID).
 """
 
@@ -25,6 +26,7 @@ import json  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from drdiag.analysis import diagnose, patching, probes  # noqa: E402
@@ -57,6 +59,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     env, networks, params, record = stock.load_networks(run_dir)
     probes_by_layer = probes.load_probes(probe_dir / "probes.npz")
+    est = getattr(networks.policy_network, "estimate_layer", None)
+    if est is not None:
+        # An explicit estimate (RMA student "z", raw units): Variant A sets it to the true value exactly
+        # (w = 1, b = 0) — RMA's ẑ → z swap, which is also the privileged-teacher check.
+        probes_by_layer[est] = probes.Probe(w=np.ones(1), b=0.0, alpha=0.0)
     settings = diagnose.Settings(
         layers=tuple(args.layers.split(",")), n_random=args.n_random, extra_s=args.extra_s,
         deltas_s=tuple(float(d) for d in args.deltas_s.split(",")) if args.deltas_s else None,
@@ -84,6 +91,8 @@ def main() -> None:
     labels.to_parquet(out / "labels.parquet", index=False)
     shares = diagnose.label_shares(labels)
     shares.to_csv(out / "label_shares.csv", index=False)
+    paired = diagnose.paired_saves(outcomes, args.max_random_saves)
+    paired.to_csv(out / "paired_saves.csv", index=False)
     (out / "settings.json").write_text(json.dumps({**vars(args), "wall_s": round(time.monotonic() - t0, 1)}, indent=2))
 
     invalid = int((labels[labels.layer == settings.layers[0]]["label"] == "INVALID").sum())
@@ -94,7 +103,10 @@ def main() -> None:
     survive = outcomes[outcomes.condition != "none"].groupby(["layer", "condition", "region"])["fell"].apply(lambda f: 1 - f.mean())
     print("\nsurvival rate per layer / condition / region:")
     print(survive.unstack("region").round(3).to_string())
-    print(f"\nwrote {out}/outcomes.parquet, labels.parquet, label_shares.csv")
+    print("\nA vs its random directions over all falls (06 Q28 (b)): paired difference, 95% CI, permutation p;")
+    print("per-fall MISJUDGMENT share vs the share expected by chance:")
+    print(paired.round(3).to_string(index=False))
+    print(f"\nwrote {out}/outcomes.parquet, labels.parquet, label_shares.csv, paired_saves.csv")
     if invalid:
         raise SystemExit(1)
 

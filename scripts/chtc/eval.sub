@@ -1,13 +1,13 @@
-# Evaluation sweep + fall collection for trained runs. From the repo root on the submit node, after
-# training (runs in out/<RUN>/):
+# Evaluation sweep + fall collection for trained runs (scripts/m3_eval.py), one GPU job per run. From the
+# repo root on the submit node, with each run's config.json + params.pkl in out/<RUN>/:
 #   scripts/chtc/package_code.sh
-#   condor_submit scripts/chtc/eval.sub RUN=m3_friction_h15_s0
+#   mkdir -p logs out
+#   condor_submit scripts/chtc/eval.sub NETID=<netid> RUNS=m3_friction_h15_s0
+#   condor_submit scripts/chtc/eval.sub NETID=<netid> "RUNS=rma_friction_teacher_s0, rma_friction_teacher_s1, rma_friction_teacher_s2"
 # Results come back as out/<RUN>_eval/ (episodes.parquet, falls.parquet, states/, summary.json).
+# Same values, episode keys and commands as the M4 eval of any run from the same config family, so fall
+# rates compare episode by episode (e.g. the RMA teacher = the student with the true estimate).
 # Exit code 1 = some saved fall did not replay (INVALID, CLAUDE.md §5) — look at summary.json.
-#
-# Fall States are only replayable on the GPU model they were collected on: once the diagnosis GPU
-# model is chosen, set GPU_MODEL (exactly as `condor_status ... -af CUDADeviceName` prints it) and
-# collect every fall used for diagnosis with it.
 
 # Defaults only: NAME=value on the condor_submit command line is set before this file is read, so a
 # plain assignment here would overwrite it.
@@ -17,10 +17,19 @@ endif
 if ! defined IMAGE
   IMAGE = drdiag_v1.sif
 endif
-# GPU_MODEL = NVIDIA A100-SXM4-80GB
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
+if ! defined RUNS
+  RUNS = rma_friction_teacher_s0, rma_friction_teacher_s1, rma_friction_teacher_s2
+endif
+# Every fall of a study is collected and replayed on this one model (CLAUDE.md §7).
+if ! defined GPU_MODEL
+  GPU_MODEL = NVIDIA A100-SXM4-80GB
+endif
 
 universe        = container
-container_image = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+container_image = $(IMAGE_URL)
 
 executable = scripts/chtc/run.sh
 # config.json and params.pkl arrive in the job's top directory, so the run dir is "."
@@ -29,12 +38,10 @@ transfer_input_files = drdiag_code.tar.gz, out/$(RUN)/config.json, out/$(RUN)/pa
 transfer_output_files = out
 
 request_gpus        = 1
-gpus_minimum_memory = 16000
+gpus_minimum_memory = 40000
+require_gpus        = (DeviceName == "$(GPU_MODEL)")
 +WantGPULab         = true
 +GPUJobLength       = "short"
-if defined GPU_MODEL
-  require_gpus = (DeviceName == "$(GPU_MODEL)")
-endif
 
 request_cpus   = 4
 request_memory = 32GB
@@ -43,5 +50,7 @@ request_disk   = 20GB
 log    = logs/eval_$(RUN)_$(Cluster).log
 output = logs/eval_$(RUN)_$(Cluster).out
 error  = logs/eval_$(RUN)_$(Cluster).err
+stream_output = true
+stream_error  = true
 
-queue
+queue RUN in ($(RUNS))

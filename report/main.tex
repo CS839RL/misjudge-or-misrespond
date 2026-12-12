@@ -1,0 +1,302 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\setlength{\columnsep}{0.25in}
+\newcommand{\pp}{\,pp}
+
+\title{\vspace{-1.5em}Misjudge or Misrespond? Why Domain-Randomized Walking Robots Fall}
+\author{Amogh Dixit \quad Himil Vasava \quad Shivam Mittal\\
+\small Advanced Topics in Reinforcement Learning, Fall 2026, University of Wisconsin--Madison}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Walking policies trained with domain randomization must infer hidden physics, such as ground friction, from their own sensor history. When such a policy falls, it either misjudged the hidden property (a wrong internal estimate) or judged it correctly and still acted badly (a misresponse). The two cases call for different fixes. We train Unitree Go1 walking policies in simulation with PPO, randomizing one property at a time (friction, payload mass or motor strength), and build tools to tell the two cases apart. These include probes and activation patching of the policy's layers, exact replay of every fall from a saved simulator state, and a policy with an explicit estimate of the property, so that the estimate can be replaced by the true value. Across all three properties, giving the policy the true value removes only about 6\% of falls outside the training range, and no significant share of falls on values that were rare in training. Falls are therefore mostly misresponses, and the diagnosis points to fixes that need no retraining. Asking the robot for a slower speed cuts falls outside the training range from 54.8\% to 42.2\% on low friction and from 36.4\% to 23.5\% with weak motors. A simple supervisor that reads the robot's own estimate and slows down only when conditions look hard recovers 84--89\% of that benefit while keeping full speed on easy ground. Making the estimate more cautious helps only for motor strength, the one property where the estimate was wrong just before falls.
+\end{abstract}
+
+\section{Introduction}
+
+Domain randomization (DR) trains a policy in simulation over a range of physical parameters so that it can handle whatever the real world turns out to be \cite{tobin2017,peng2018}. A proprioceptive walking policy never observes friction, payload or motor strength directly. It sees joint angles, joint velocities and an IMU, and it must infer the hidden physics from how its body has moved over the last few steps. DR policies still fall, most often on parameter values that were rare or absent in training.
+
+A fall can have two different causes. In a \emph{misjudgment}, the policy's internal estimate of the hidden property is wrong, for example it acts as if the ground is grippier than it is. In a \emph{misresponse}, the estimate is right but the action that follows is wrong, because the policy never learned a good response for that condition. The usual remedy for both is to widen the randomization range and retrain. That remedy is always available, but it costs a new training run and says nothing about what went wrong. A misjudgment calls for correcting the estimate. A misresponse calls for keeping the robot out of situations its policy cannot handle. Knowing which one happened tells us which fix to apply to the policy we already have.
+
+This project asks that question fall by fall and policy by policy. Our contributions are:
+\begin{itemize}
+\item A diagnosis pipeline for walking policies in MuJoCo Playground: per-layer probes with random-network controls, targeted activation patching, and bit-exact replay of every fall from a saved simulator state (0 failed replays over more than 7{,}000 collected falls).
+\item An answer for three hidden properties. With an explicit estimate (RMA), a perfect estimate removes only a small share of falls, so falls are mostly misresponses.
+\item Fixes that follow the diagnosis and need no retraining. Limiting the commanded speed works for every property, and a cautious estimate works only where the diagnosis found a sensing error.
+\item A closed-loop supervisor that detects hard conditions from the robot's own estimate and slows down, recovering most of the benefit of an externally chosen slow command.
+\end{itemize}
+
+\section{Related Work}
+
+\textbf{Domain randomization for legged robots.} Tobin et al.~\cite{tobin2017} randomized textures and lighting in simulation so that an object detector trained only on synthetic images worked on a real robot. Peng et al.~\cite{peng2018} randomized physical parameters such as mass, friction and latency, and used a recurrent policy that adapts from its recent history. Hwangbo et al.~\cite{hwangbo2019} learned a neural model of the ANYmal actuators and trained agile walking and fall recovery that transferred to hardware. Rudin et al.~\cite{rudin2022} trained walking policies in minutes with thousands of robots simulated in parallel on one GPU. Zakka et al.~\cite{zakka2025} released MuJoCo Playground, a GPU simulator with ready Go1 walking tasks that randomize friction and other dynamics. Like these works, we train walking policies with randomized physics, using the parallel training recipe of Rudin et al.\ inside Playground. They judge a policy by whether it walks and transfers, while we ask what the policy has learned about each hidden property and why it fails on values it rarely or never saw. Chen et al.~\cite{chen2022} modeled domain randomization as a latent MDP and proved that policies with memory can have a small sim-to-real gap because they can infer the hidden parameters from history. This motivates our memory-based policies, but the theory does not say whether a trained network actually forms such an estimate, which we test directly. OpenAI et al.~\cite{openai2019} trained a robot hand with automatic domain randomization and showed that the policy's LSTM memory could predict some randomized parameters. This is the closest prior evidence of an internal estimate, but a prediction only shows that the information is present, so we add causal patching to test whether the policy uses it.
+
+\textbf{Choosing what to randomize.} Rajeswaran et al.~\cite{rajeswaran2017} trained on an ensemble of simulated models and focused learning on the worst-performing ones. Mehta et al.~\cite{mehta2020} learned which parameter values are most useful to train on. Tiboni et al.~\cite{tiboni2024} widened the randomization range automatically while keeping the success rate high. All three change the training distribution to make a policy robust on hard values. They choose where to train from returns or failure counts alone, and every change needs a new training run. We first find out \emph{why} each failure happens, and our fixes act on the trained policy, either on its estimate or on what it is asked to do, without retraining.
+
+\textbf{Estimating hidden properties while walking.} Yu et al.~\cite{yu2017} trained a policy that takes physical parameters as input, together with a network that estimates those parameters online from recent motion. Kumar et al.\ proposed RMA~\cite{kumar2021}, where a teacher sees an encoding of the true parameters and an adaptation module learns to estimate that encoding from recent states and actions, and later adapted RMA to a bipedal robot~\cite{kumar2022}. Lee et al.~\cite{lee2020} distilled a teacher with privileged terrain information into a student that walks over rough ground using only proprioceptive history. Long et al.~\cite{long2024} treated friction and terrain as disturbances and estimated them from the robot's response. Luo et al.~\cite{luo2026} trained a biped controller with proprioceptive estimation that identifies soft ground online. Margolis et al.~\cite{margolis2023} rewarded a quadruped for estimating friction and found that it learned probing motions such as scuffing its foot. All of these show that estimating hidden properties helps a robot walk, and we reuse RMA's explicit estimate as a ground truth for checking our diagnosis. However, they design an estimator and report average performance. We ask whether policies \emph{without} an explicit estimator still form one, and, for each single fall, whether the estimate or the response was at fault.
+
+\textbf{Looking inside RL agents.} Zahavy et al.~\cite{zahavy2016} used t-SNE on DQN activations to show that they group by game situation. Hilton et al.~\cite{hilton2020} found features in a CoinRun agent and edited the model to make it blind to hazards. Merel et al.~\cite{merel2020} studied the activity of a virtual rodent's control network with neuroscience tools and found structure tied to gait and behavior. McGrath et al.~\cite{mcgrath2022} used linear probes to find human chess concepts in AlphaZero. Mini et al.~\cite{mini2023} found channels in a maze-solving policy that encode the goal and steered the agent by editing them. Taufeeque et al.~\cite{taufeeque2024} found a plan inside a recurrent Sokoban agent and changed its actions by intervening on it. H\"aon et al.~\cite{haon2025} found directions in vision-language-action models that control the speed and direction of a robot arm. Like these works, we look inside a trained policy, and like the later ones, we test our readings with interventions. Merel et al.\ come closest to our setting with a moving body, but they only observe activity. The others study games or manipulation. None studies locomotion under domain randomization, and none uses interventions to explain individual failures.
+
+\textbf{Probing and causal interventions.} Alain and Bengio~\cite{alain2017} introduced linear probes on every layer of a network. Hewitt and Liang~\cite{hewitt2019} showed that probes need control tasks, because a strong probe can learn the task by itself. Belinkov~\cite{belinkov2022} reviewed probing and stressed that a probe shows information is present, not that the model uses it. Meng et al.~\cite{meng2022} copied hidden states from a clean run into a corrupted run to find where a language model stores facts. Geiger et al.~\cite{geiger2021} described such swaps as interchange interventions within a theory of causal abstraction, and later learned the subspace to intervene on, using distributed alignment search~\cite{geiger2024}. Zhang and Nanda~\cite{zhang2024} showed that patching results depend on the choice of metric and corruption method. Makelov et al.~\cite{makelov2024} showed that patching a subspace can give a false result by waking up a dormant pathway. We borrow these tools. Our probes use random-network and shuffled-label controls, our patches are interventions along a probe direction compared with random directions of the same size, and we check that the next layer reads the patched value, following Makelov et al. The difference is the setting. These methods were built for language models on fixed inputs, while we use them in a closed loop, where a patch changes the robot's future observations, and we use them to label each fall.
+
+\textbf{Finding failures and measuring results.} Uesato et al.~\cite{uesato2019} used adversarial search to find rare catastrophic failures of RL agents with far fewer trials. Like us they focus on rare failures, but they only find them, while we explain the cause of each one. Patterson et al.~\cite{patterson2024} gave guidelines for designing RL experiments, such as using enough seeds and reporting confidence intervals. We follow these guidelines when reporting results. They propose how to evaluate, while we apply this to a new question about why policies fail. To our knowledge, no prior work uses causal interventions to tell, for each fall of a domain-randomized walking policy, whether the policy misjudged the world or responded badly to it.
+
+\section{Problem Setup}
+
+\textbf{MDP.} The robot is a Unitree Go1 in Playground's \texttt{Go1JoystickFlatTerrain} task. Each control step (50\,Hz) the policy observes 45 numbers: gyro, gravity direction, 12 joint angles and velocities, the previous action and the velocity command. We remove the base linear velocity that the stock observation contains, because a real robot cannot measure it directly. The policy sees a stack of the last $H$ observations, with $H=1$ or $15$. Actions are 12 joint-angle targets for a PD controller. The reward is Playground's velocity-tracking reward with its standard penalties, unchanged, with $\gamma=0.97$. The command (forward, sideways and turning speed) is resampled at random during the episode. An episode ends after 20\,s or at a fall, defined as the trunk dropping below 0.15\,m or tilting past $60^\circ$. We calibrated this rule on the stock policy: it never fires on a walking robot.
+
+\textbf{Hidden properties.} Each policy randomizes exactly one property, resampled every episode: floor friction $\mu$, a payload added to the trunk $\Delta m$, or motor strength $k$ (actuator gain and torque limit scaled by $k$). All other stock dynamics randomization is turned off, and sensor noise stays on. The problem is a POMDP because the property is not in the observation.
+
+\textbf{Regions.} The training distribution for each property has a \emph{common} region, a \emph{rare band} sampled at 5\% of the common density, and a \emph{hole} that is never sampled although values on both sides are. We also test \emph{beyond} the training range (Table~\ref{tab:regions}). We placed the rare band where the fall rate rises fastest in pilot runs, so that falls are frequent but not universal.
+
+\begin{table}[t]
+\centering\small
+\caption{Training and test regions per property.}
+\label{tab:regions}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & Trained & Rare band & Hole & Beyond (test) \\
+\midrule
+Friction $\mu$ & 0.14--0.8 & 0.14--0.18 & 0.22--0.4 & 0.05--0.12, 1.0 \\
+Payload (kg) & 0--15 & 12--13.5 & 9--11 & 16--20 \\
+Motor $k$ & 0.45--1.1 & 0.45--0.5 & 0.6--0.7 & 0.3--0.425, 1.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Approach}
+
+\subsection{Policies}
+\textbf{MLP with history.} A 512--256--128 MLP (layers $h_0, h_1, h_2$, swish activations) on the stacked history, trained with Brax PPO. The critic also sees the simulator's privileged state (true velocities, contacts and actuator forces), but not the hidden property.
+
+\textbf{RMA teacher and student.} The teacher is the same MLP with the true property appended to the newest observation frame. The student replaces the true value with $\hat z$, the output of an adaptation module (MLP 256--128) that reads the 15-frame history. The teacher's weights are frozen and the module is trained by regression on the true value with DAgger~\cite{ross2011}: the teacher acts in the first iteration and the student in later ones. Because there is one scalar property, the estimate $\hat z$ is the property itself in physical units. This makes the experiment we care about exact. Setting $\hat z$ to the true value turns the student into the teacher.
+
+\subsection{Diagnosis tools}
+\textbf{Probes.} For each layer we fit a ridge regression from activations to the property and measure $R^2$ on held-out episodes (split by episode, never by time step). We compare it with the same probe on the same architecture at random weights.
+
+\textbf{Patching.} We move a layer's activation along the probe direction until the probe reads a target value, at every step, and measure how far the actions move toward those of a robot truly at the target value. Twenty random directions of the same size are the control.
+
+\textbf{Bit-exact replay.} Every fall is saved as a full simulator state 0.25, 0.5 and 1\,s before the fall. All rollouts, patched or not, run through one compiled step function with a patch slot on every layer, with XLA's deterministic GPU flags. The unpatched replay must fall at exactly the recorded step, otherwise the fall is marked invalid. Over all collected falls in this project, no replay failed.
+
+\textbf{Main test.} The cleanest test of misjudgment is at the episode level. We run the RMA teacher (perfect estimate) and student (own estimate) on the same episodes, with the same start state and command sequence, and pair the outcomes by episode. If falls were misjudgments, the teacher would fall much less.
+
+\subsection{Fixes}
+All our fixes act on an already trained policy and need no retraining. (A) \emph{Cautious estimate}, a sensing-side fix: a constant offset on $\hat z$ at every step, toward the harder side (lower friction or strength, heavier payload). (B) \emph{Command limiting}, an acting-side fix: walk straight at 0.5 instead of 1.0\,m/s. (C) A closed-loop \emph{supervisor} that decides by itself when to slow down. It smooths the student's estimate $\hat z$ with an exponential moving average (time constant 0.5\,s) and switches the forward command from 1.0 to 0.5\,m/s while the smoothed estimate is on the hard side of a threshold, with hysteresis so it does not flicker. It uses only signals the robot has. Separately, to check the misresponse label, we retrain with the rare band sampled at the common density (same budget). This is a test of whether a better response exists, not a proposed fix.
+
+\subsection{Implementation and hyper-parameters}
+The code is a Python package (\texttt{drdiag}) on MuJoCo Playground 0.2.0~\cite{zakka2025} (JAX/MJX, built on MuJoCo~\cite{todorov2012}), Brax 0.14.2~\cite{freeman2021} and JAX 0.9.2, all pinned. Policies are trained with PPO~\cite{schulman2017}. Interventions are an explicit argument to the policy's forward function. Training and all fall collection ran on the UW CHTC cluster in an Apptainer container, and every comparison in this report uses results from one GPU model (A100-SXM4-80GB), recorded in every results row. The only exception is one reference value in Table~\ref{tab:ablation}, which is marked there. Table~\ref{tab:hparams} lists the hyper-parameters and how we chose them. We kept Playground's tuned PPO settings for Go1 so that our failures are not artefacts of an unusual optimizer. The other values came from pilot runs.
+
+\begin{table}[t]
+\centering\small
+\caption{Hyper-parameters and how they were chosen.}
+\label{tab:hparams}
+\begin{tabular}{@{}p{0.43\columnwidth}p{0.5\columnwidth}@{}}
+\toprule
+Setting & Value (source) \\
+\midrule
+PPO: $\gamma$, learning rate, entropy & 0.97, $3\times10^{-4}$, 0.01 (Playground Go1) \\
+PPO: envs, unroll, minibatches, epochs & 8192, 20, 32, 4 (Playground Go1) \\
+Network & 512--256--128, swish, tanh-normal (Playground) \\
+Budget $H=1$ / $H=15$ / teacher & 0.2B / 2B / 0.3B steps (pilots: $H=15$ sits on a standing plateau until about 1.1B) \\
+Rare-band density $\rho$ & 0.05 of common (pilots, 0.5\% of episodes) \\
+Fall rule & 0.15\,m or $60^\circ$ (calibrated on the stock policy) \\
+Adaptation module & 256--128, 15 frames, 6 DAgger iterations, Adam $10^{-3}$, batch 4096 \\
+Supervisor thresholds & $\hat\mu<0.20$, $\hat k<0.52$, $\widehat{\Delta m}>15.5$\,kg (held-out estimate quantiles) \\
+Supervisor smoothing & 0.5\,s (hand-set) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Empirical Analysis}
+
+\subsection{Question and hypotheses}
+\textbf{Question.} When a DR walking policy falls on rare or unseen physics, is the cause a wrong estimate of the hidden property (misjudgment) or a wrong action given a correct estimate (misresponse)?
+
+\textbf{Hypothesis H1 (misjudgment).} If falls are mainly misjudgments, a policy that is given the exact property value will fall much less than the same policy using its own estimate, in the rare band and beyond the range. The alternative is that a perfect estimate removes few falls, so they are misresponses.
+
+\textbf{Hypothesis H2 (matched fix).} A fix chosen from the diagnosis (acting-side for misresponses, sensing-side for misjudgments) lowers falls, and the mismatched fix does not.
+
+\subsection{Experimental design}
+Each cell has 3 training seeds. Each policy is evaluated on a fixed grid of property values (Table~\ref{tab:regions}) with 128 episodes per value per seed (256 for payload), 20\,s each, using the deterministic (mean) action. Episode start states and commands depend only on the evaluation seed, value and episode index, so different policies and fixes see identical episodes and we compare them episode by episode. Following Patterson et al.~\cite{patterson2024} and Agarwal et al.~\cite{agarwal2021}, we report the paired difference in fall rate with 95\% bootstrap confidence intervals over episodes, and say whether the effect holds in every seed. Absolute fall rates differ slightly between GPU models (marginal falls are chaotic), so every comparison uses one model.
+
+\subsection{Does the policy hold and use an estimate?}
+Before asking whether an estimate is wrong, we checked whether one exists. For friction, no layer of the MLP policies predicts $\mu$ better than the same network at random weights (on $\mu\le0.45$, $h_0$: $R^2$ 0.31 versus 0.34). The gait still adapts to friction (step frequency drops from 4.6 to 3.1\,Hz as $\mu$ rises from 0.14 to 0.6), so the policy seems to react to slip directly without forming an estimate. For payload and motor strength the property is readable from the input history itself ($R^2$ 0.94 and 0.92 for $H=15$). For payload, patching the $h_0$ direction moved the actions toward the target robot more than all 20 random directions in 5 of 6 policies. For motor strength the trained layers carry more information than a random network ($h_2$: $R^2$ 0.80 versus 0.50), but no layer's patch beat the random directions. Replayed from just before each of 6{,}886 motor falls, setting the estimate to the true value avoided 48\% of them, against 43\% for random directions of the same size. So the MLPs give three different answers. Friction has no estimate, motor strength has one that barely changes the outcome, and only payload shows an estimate that is both present and used.
+
+The RMA student settles this by construction. Its adaptation module estimates friction with held-out $R^2$ 0.6 (MAE 0.07), payload with $R^2$ 0.97 (MAE 0.33\,kg) and motor strength with $R^2$ 0.97 (MAE 0.015). The same probes that found nothing in the friction MLPs read the student's estimate at $R^2$ 0.78 against 0.00 at random weights, so the pipeline finds an estimate when one exists.
+
+\subsection{Main result: falls are mostly misresponses}
+\label{sec:main}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/teacher_student.pdf}
+\caption{Fall rate of the RMA student (own estimate) and teacher (true value) on the same episodes, mean of 3 seeds. Grey: training range. A perfect estimate barely changes the fall rate for any property.}
+\label{fig:ts}
+\end{figure*}
+
+\begin{table}[t]
+\centering\small
+\caption{Fall rate (\%) with the policy's own estimate (student) and the exact value (teacher), paired by episode over 3 seeds. Difference = teacher $-$ student, 95\% CI.}
+\label{tab:main}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+ & Region & Student & Teacher & Difference \\
+\midrule
+Friction & rare & 7.4 & 6.6 & $-0.8$ [$-2.8$, $+1.0$] \\
+ & beyond & 65.2 & 61.5 & $-3.7$ [$-5.5$, $-2.1$] \\
+Motor & rare & 5.0 & 4.3 & $-0.8$ [$-2.0$, $+0.4$] \\
+ & beyond & 50.6 & 47.6 & $-3.0$ [$-4.4$, $-1.7$] \\
+Payload & rare & 0.9 & 0.8 & $0.0$ [$-0.5$, $+0.4$] \\
+ & beyond & 5.2 & 5.7 & $+0.5$ [$-0.5$, $+1.4$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:main} and Figure~\ref{fig:ts} give the main result. Giving the policy the exact property value lowers beyond-range falls by 3.7 points for friction and 3.0 for motor strength, about 6\% of those falls, and has no significant effect in any rare band or for payload. We therefore \textbf{reject H1}: for all three properties, most falls happen even with a perfect estimate, so they are misresponses. The same result holds for the friction MLP without memory, which has no estimate at all and falls as rarely as the teacher (rare band 4.5\%). The hole never produced more falls than the common region for any property, so the policies interpolate across unseen values well. Failures come from the edges of the training range.
+
+A misresponse could also be a physical limit that no policy can avoid. To rule this out, we retrained with the rare band sampled as often as the common region, with the same budget. Beyond-range friction falls of the teacher drop from 61.5\% to 49.3\% (every seed), and the motor teacher's falls drop from 4.3\% to 2.1\% in the rare band (every seed) and by 4.1 points beyond the range. The friction MLP without any estimate improves as much (60.9\% to 51.0\%). So a better response exists and can be learned without better sensing, which confirms the misresponse label. We use this only as evidence. Retraining on more data is always possible and needs no diagnosis, so we do not count it among our fixes.
+
+Motor strength shows the clearest slice of misjudgment. At the states just before a fall, the student overestimates $k$ by 0.07--0.10, five to seven times its average error, and correcting the estimate saves falls in proportion to the size of the correction. This finding predicts that a sensing-side fix should help motor strength and no other property, which we test below.
+
+Per-fall counterfactuals turned out to be unreliable near a fall. Replayed from 1\,s before a rare-band friction fall, a random wrong estimate avoids it as often as the true value (86\% versus 80\% of falls), because a robot close to a fall is chaotic and almost any change of trajectory avoids it. Population-level paired tests like Table~\ref{tab:main} are the reliable measure.
+
+\subsection{Fixes chosen from the diagnosis}
+
+\begin{table}[t]
+\centering\small
+\caption{Fixes without retraining. Fall rate (\%) before $\rightarrow$ after, paired by episode, 3 seeds. A uses the training distribution of random commands, so its baselines match Table~\ref{tab:main}. B is straight walking, with the command lowered from 1.0 to 0.5\,m/s, so its baselines are lower than in Table~\ref{tab:main}. Bold: improvement that holds in every seed.}
+\label{tab:fixes}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Fix & Policy, region & Before $\rightarrow$ after \\
+\midrule
+A. Cautious & motor, beyond & \textbf{50.6 $\rightarrow$ 45.9} \\
+\quad estimate & motor, rare & 5.0 $\rightarrow$ 3.6 \\
+ & friction, rare & 7.4 $\rightarrow$ 11.7 (worse) \\
+ & payload, beyond & 5.2 $\rightarrow$ 6.3 (worse) \\
+\midrule
+B. Slow & friction student, beyond & \textbf{54.8 $\rightarrow$ 42.2} \\
+\quad command & friction $H=1$, beyond & \textbf{54.0 $\rightarrow$ 35.4} \\
+ & motor student, beyond & \textbf{36.4 $\rightarrow$ 23.5} \\
+ & payload student, beyond & 1.2 $\rightarrow$ 0.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:fixes} shows fixes A and B. Command limiting (B), the acting-side fix, helps every property. Walking at 0.5 instead of 1.0\,m/s cuts beyond-range falls by 13 to 19 points for the RMA students and the friction MLP without memory. A misresponse means the policy is asked for more than it can deliver under the current physics, and asking for less avoids the fall. The random commands used in training are themselves a major cause of falls: a straight 1.0\,m/s command instead of random commands cuts rare-band falls 4--8 times for every property (friction 7.4\% to 1.4\%).
+
+The sensing-side fix behaves as the diagnosis predicted. Lowering the motor estimate by 0.05 cuts beyond-range falls by 4.6 points (CI [$-6.1$, $-3.2$], every seed) and rare-band falls by 1.5 points (2 of 3 seeds). The same kind of offset makes friction and payload worse. This \textbf{supports H2}: each property is helped by the kind of fix its diagnosis pointed to. One caveat limits how strongly we can state it. The cautious motor estimate does better than giving the robot the exact value of $k$ (45.9\% versus 47.6\% beyond, 3.6\% versus 4.3\% in the rare band). Correcting a wrong estimate can at best match the exact value, so part of the gain must come from the robot acting more carefully than its true strength requires, not from the correction alone.
+
+\subsection{Detecting hard conditions without help}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/supervisor.pdf}
+\caption{Fall rate of the RMA students walking straight, always at 1.0\,m/s, always at 0.5\,m/s, or under the supervisor that slows down when its own estimate says conditions are hard. Mean of 3 seeds. Grey: training range.}
+\label{fig:sup}
+\end{figure*}
+
+Fix B sets the speed from outside for the whole episode, so it is an upper bound. The supervisor (C) has to detect the hard condition itself. Figure~\ref{fig:sup} shows that it does. Beyond the range, friction falls drop from 54.8\% to 43.6\% (CI of the difference [$-13.0$, $-9.5$]) and motor falls from 36.4\% to 25.5\% ([$-12.5$, $-9.3$]), in every seed. That is 89\% and 84\% of what always walking slowly achieves. The cost at easy values is small: for motor strength and payload the supervisor never slowed down in the common region or the hole and walked as far as the fast policy. It does slow down where it does not need to near the threshold. At $k=0.50$, where no robot falls, it slowed down 92\% of the time and walked about half as far, because the motor threshold (0.52) sits just above the rare band. For friction it slowed down 66\% of the time at $\mu=0.20$, because the friction estimate cannot separate $\mu=0.08$ from 0.20. The supervisor did not help with falls in the first second of an episode, which include most rare-band falls and the few payload falls (median fall time 0.9--1.0\,s). The estimate and its smoothing need 1--2\,s to cross the threshold.
+
+\subsection{Ablation}
+\begin{table}[t]
+\centering\small
+\caption{Ablation on friction, random commands, 3 seeds. Fall rate (\%).}
+\label{tab:ablation}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Policy & Rare & Beyond \\
+\midrule
+MLP, no memory ($H=1$) & 4.5 & 60.9 \\
+MLP, 15-step memory ($H=15$) & 15.6 & 76.4$^\ast$ \\
+RMA student (explicit estimate) & 7.4 & 65.2 \\
+RMA teacher (true value) & 6.6 & 61.5 \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize $^\ast$measured on an A100-40GB, all others on A100-80GB.}
+\end{table}
+
+Table~\ref{tab:ablation} removes components one at a time for friction. Memory does not help: the $H=15$ MLP falls three times as often in the rare band as $H=1$, although both saw the same share of rare episodes. Motor strength shows the same pattern, with the $H=15$ MLP falling about four times as often in the rare band (20--24\% versus 5--6\%). It also trained ten times longer to escape a standing plateau, so the two effects are confounded. The RMA student, which reads the same 15-step history through an explicit estimate, falls in the rare band at 7.4\%, half the rate of the $H=15$ MLP. Replacing its estimate by the true value (teacher) changes little more. The component that matters is not sensing. For the supervisor, the two fixed-speed modes act as its ablation: removing detection and always walking fast loses the 11-point gain, and always walking slow gains 1--2 points more but halves the distance walked at easy values (8.8 versus 18.7\,m for friction).
+
+\subsection{Sensitivity}
+\textbf{Rare-band density $\rho$.} Raising $\rho$ from 0.05 to 1 at the same budget lowers falls for every property (Section~\ref{sec:main}), with the largest gain beyond the range (friction teacher $-12.2$ points) and a smaller one in the rare band itself ($-1.8$ friction, $-2.2$ motor). Training outcomes are sensitive to this setting, and the default of 0.05 under-trains the band.
+
+\textbf{Offset size.} For motor strength an offset of $-0.05$ helps (beyond $-4.6$ points) but $-0.1$ overshoots (beyond $-2.8$, rare $+0.7$). The sensing fix needs a small, calibrated correction.
+
+\textbf{Replay start $\Delta$.} The teacher recovers 19\%, 51\% and 68\% of the $H=15$ MLP's beyond-range friction falls when it takes over 0.25, 0.5 and 1\,s before the fall (37\%, 78\% and 97\% in the rare band). Most falls are recoverable half a second ahead, and almost none at 0.25\,s.
+
+\textbf{Command speed.} Halving the commanded speed cuts beyond-range falls for every policy (Table~\ref{tab:fixes}, B). The gain is smallest for the $H=15$ MLP (72.0\% to 68.0\%), the most brittle policy.
+
+\section{Discussion}
+
+\textbf{Strengths.} Every fall in the project replays bit for bit, so every counterfactual is a true counterfactual of the same physics. All comparisons are paired by episode, which gives tight confidence intervals with three seeds. Random-weight and random-direction controls caught two false positives: friction looked readable from the MLP until a random network read it just as well, and per-fall saves looked like misjudgments until random estimates saved as often.
+
+\textbf{Limitations.} We used 3 seeds per cell rather than the 5 that Patterson et al.\ recommend, and we report per-seed consistency to compensate. Fall rates differ slightly between GPU models, so absolute numbers are specific to the A100-80GB, while all comparisons are within it. The friction estimate is coarse below $\mu=0.2$, where it was never trained, which limits the friction supervisor. The supervisor thresholds were set by hand from held-out estimates and not tuned. We did not train the GRU policy from the proposal, because Brax PPO is feed-forward, and the $H=15$ result is confounded with its longer budget.
+
+\section{Conclusion and Future Work}
+
+Domain-randomized walking policies in our study mostly fall because they respond badly to conditions they have correctly sensed, not because they misjudge the physics. A perfect estimate removes at most about 6\% of beyond-range falls and none in the rare bands. The diagnosis still pays off: it predicts which fix works, and the fixes need no retraining. Asking for less speed reduces falls for every property, a cautious estimate helps only motor strength, and a supervisor that reads the robot's own estimate gets most of the benefit of slowing down while keeping full speed when conditions are easy. 
+
+\textbf{Future work.} The hand-set threshold could be replaced by a learned controller that sets speed and turning rate continuously, trained with constrained RL to walk as far as possible under a budget on falls, with our replayed fall states as its hardest training cases. An adaptation module that also reports its own uncertainty would let the robot slow down when it does not know the conditions, which addresses both the coarse friction estimate and the delay at the start of an episode. A minimal repair is another direction: instead of a new training run, edit only the layers after the estimate, using the exact states our replay shows the robot falls from. Finally, the supervisor uses only signals a real robot has, so it can run on a physical Go1 to test whether the estimate and its thresholds survive the gap between simulation and hardware.
+
+\section*{AI Usage}
+We used Claude Code (Anthropic) as a coding assistant to write and debug code, run and summarise experiments, make figures and draft text. We chose the research question and the experiments to run, analysed and interpreted every result and edited the text ourselves.
+
+\small
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}
+\bibitem{agarwal2021} R. Agarwal, M. Schwarzer, P. S. Castro, A. Courville, and M. G. Bellemare. Deep reinforcement learning at the edge of the statistical precipice. In \emph{NeurIPS}, 2021.
+\bibitem{alain2017} G. Alain and Y. Bengio. Understanding intermediate layers using linear classifier probes. In \emph{ICLR Workshop Track}, 2017. arXiv:1610.01644.
+\bibitem{belinkov2022} Y. Belinkov. Probing classifiers: promises, shortcomings, and advances. \emph{Computational Linguistics}, 48(1):207--219, 2022.
+\bibitem{chen2022} X. Chen, J. Hu, C. Jin, L. Li, and L. Wang. Understanding domain randomization for sim-to-real transfer. In \emph{ICLR}, 2022.
+\bibitem{freeman2021} C. D. Freeman, E. Frey, A. Raichuk, S. Girgin, I. Mordatch, and O. Bachem. Brax: a differentiable physics engine for large scale rigid body simulation. In \emph{NeurIPS Datasets and Benchmarks}, 2021.
+\bibitem{geiger2021} A. Geiger, H. Lu, T. Icard, and C. Potts. Causal abstractions of neural networks. In \emph{NeurIPS}, volume 34, pages 9574--9586, 2021.
+\bibitem{geiger2024} A. Geiger, Z. Wu, C. Potts, T. Icard, and N. Goodman. Finding alignments between interpretable causal variables and distributed neural representations. In \emph{CLeaR}, PMLR 236, pages 160--187, 2024.
+\bibitem{haon2025} B. H\"aon, K. Stocking, I. Chuang, and C. Tomlin. Mechanistic interpretability for steering vision-language-action models. arXiv:2509.00328, 2025.
+\bibitem{hewitt2019} J. Hewitt and P. Liang. Designing and interpreting probes with control tasks. In \emph{EMNLP-IJCNLP}, pages 2733--2743, 2019.
+\bibitem{hilton2020} J. Hilton, N. Cammarata, S. Carter, G. Goh, and C. Olah. Understanding RL vision. \emph{Distill}, 5(11):e29, 2020.
+\bibitem{hwangbo2019} J. Hwangbo, J. Lee, A. Dosovitskiy, D. Bellicoso, V. Tsounis, V. Koltun, and M. Hutter. Learning agile and dynamic motor skills for legged robots. \emph{Science Robotics}, 4(26):eaau5872, 2019.
+\bibitem{kumar2021} A. Kumar, Z. Fu, D. Pathak, and J. Malik. RMA: Rapid motor adaptation for legged robots. In \emph{RSS}, 2021.
+\bibitem{kumar2022} A. Kumar, Z. Li, J. Zeng, D. Pathak, K. Sreenath, and J. Malik. Adapting rapid motor adaptation for bipedal robots. In \emph{IROS}, 2022.
+\bibitem{lee2020} J. Lee, J. Hwangbo, L. Wellhausen, V. Koltun, and M. Hutter. Learning quadrupedal locomotion over challenging terrain. \emph{Science Robotics}, 5(47):eabc5986, 2020.
+\bibitem{long2024} J. Long, Z. Wang, Q. Li, J. Gao, L. Cao, and J. Pang. Hybrid internal model: learning agile legged locomotion with simulated robot response. In \emph{ICLR}, 2024.
+\bibitem{luo2026} Z. Luo, J. Zhang, Z. Xu, W. Li, X. Li, X. Chen, Z. Yu, A. Tang, and P. Lu. MILD: tractable terrain modeling for learning improved bipedal locomotion on deformable surfaces. arXiv:2608.19955, 2026.
+\bibitem{makelov2024} A. Makelov, G. Lange, and N. Nanda. Is this the subspace you are looking for? An interpretability illusion for subspace activation patching. In \emph{ICLR}, 2024.
+\bibitem{margolis2023} G. B. Margolis, X. Fu, Y. Ji, and P. Agrawal. Learning to see physical properties with active sensing motor policies. In \emph{CoRL}, PMLR 229, pages 2537--2548, 2023.
+\bibitem{mcgrath2022} T. McGrath, A. Kapishnikov, N. Toma\v{s}ev, A. Pearce, M. Wattenberg, D. Hassabis, B. Kim, U. Paquet, and V. Kramnik. Acquisition of chess knowledge in AlphaZero. \emph{PNAS}, 119(47):e2206625119, 2022.
+\bibitem{mehta2020} B. Mehta, M. Diaz, F. Golemo, C. J. Pal, and L. Paull. Active domain randomization. In \emph{CoRL}, PMLR 100, pages 1162--1176, 2020.
+\bibitem{meng2022} K. Meng, D. Bau, A. Andonian, and Y. Belinkov. Locating and editing factual associations in GPT. In \emph{NeurIPS}, volume 35, pages 17359--17372, 2022.
+\bibitem{merel2020} J. Merel, D. Aldarondo, J. Marshall, Y. Tassa, G. Wayne, and B. \"Olveczky. Deep neuroethology of a virtual rodent. In \emph{ICLR}, 2020.
+\bibitem{mini2023} U. Mini, P. Grietzer, M. Sharma, A. Meek, M. MacDiarmid, and A. M. Turner. Understanding and controlling a maze-solving policy network. arXiv:2310.08043, 2023.
+\bibitem{openai2019} OpenAI, I. Akkaya, M. Andrychowicz, M. Chociej, M. Litwin, B. McGrew, et al. Solving Rubik's cube with a robot hand. arXiv:1910.07113, 2019.
+\bibitem{patterson2024} A. Patterson, S. Neumann, M. White, and A. White. Empirical design in reinforcement learning. \emph{JMLR}, 25(318):1--63, 2024.
+\bibitem{peng2018} X. B. Peng, M. Andrychowicz, W. Zaremba, and P. Abbeel. Sim-to-real transfer of robotic control with dynamics randomization. In \emph{ICRA}, pages 3803--3810, 2018.
+\bibitem{rajeswaran2017} A. Rajeswaran, S. Ghotra, B. Ravindran, and S. Levine. EPOpt: learning robust neural network policies using model ensembles. In \emph{ICLR}, 2017.
+\bibitem{ross2011} S. Ross, G. Gordon, and D. Bagnell. A reduction of imitation learning and structured prediction to no-regret online learning. In \emph{AISTATS}, 2011.
+\bibitem{rudin2022} N. Rudin, D. Hoeller, P. Reist, and M. Hutter. Learning to walk in minutes using massively parallel deep reinforcement learning. In \emph{CoRL}, PMLR 164, pages 91--100, 2022.
+\bibitem{schulman2017} J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov. Proximal policy optimization algorithms. arXiv:1707.06347, 2017.
+\bibitem{taufeeque2024} M. Taufeeque, P. Quirke, M. Li, C. Cundy, A. D. Tucker, A. Gleave, and A. Garriga-Alonso. Planning in a recurrent neural network that plays Sokoban. In \emph{ICML Workshop on Mechanistic Interpretability}, 2024. arXiv:2407.15421.
+\bibitem{tiboni2024} G. Tiboni, P. Klink, J. Peters, T. Tommasi, C. D'Eramo, and G. Chalvatzaki. Domain randomization via entropy maximization. In \emph{ICLR}, 2024.
+\bibitem{tobin2017} J. Tobin, R. Fong, A. Ray, J. Schneider, W. Zaremba, and P. Abbeel. Domain randomization for transferring deep neural networks from simulation to the real world. In \emph{IROS}, pages 23--30, 2017.
+\bibitem{todorov2012} E. Todorov, T. Erez, and Y. Tassa. MuJoCo: a physics engine for model-based control. In \emph{IROS}, 2012.
+\bibitem{uesato2019} J. Uesato, A. Kumar, C. Szepesv\'ari, T. Erez, A. Ruderman, K. Anderson, K. Dvijotham, N. Heess, and P. Kohli. Rigorous agent evaluation: an adversarial approach to uncover catastrophic failures. In \emph{ICLR}, 2019.
+\bibitem{yu2017} W. Yu, J. Tan, C. K. Liu, and G. Turk. Preparing for the unknown: learning a universal policy with online system identification. In \emph{RSS}, 2017.
+\bibitem{zahavy2016} T. Zahavy, N. Ben-Zrihem, and S. Mannor. Graying the black box: understanding DQNs. In \emph{ICML}, PMLR 48, pages 1899--1908, 2016.
+\bibitem{zakka2025} K. Zakka, B. Tabanpour, Q. Liao, M. Haiderbhai, S. Holt, J. Y. Luo, A. Allshire, E. Frey, K. Sreenath, L. A. Kahrs, C. Sferrazza, Y. Tassa, and P. Abbeel. MuJoCo Playground. arXiv:2502.08844, 2025.
+\bibitem{zhang2024} F. Zhang and N. Nanda. Towards best practices of activation patching in language models: metrics and methods. In \emph{ICLR}, 2024.
+\end{thebibliography}
+
+\end{document}

@@ -1,10 +1,10 @@
 # Train policies on CHTC GPUs: one job per (config, seed). From the repo root on the submit node:
 #   scripts/chtc/package_code.sh
 #   mkdir -p logs out
-#   condor_submit scripts/chtc/train.sub                              # CONFIG below, seeds 0 1 2
-#   condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h1
-#   condor_submit scripts/chtc/train.sub CONFIG=m3_friction_h15 RESUME=1   # continue cut-off runs from out/<run>/
-#   condor_submit scripts/chtc/train.sub CONFIG=m0_stock_go1 SEEDS=0        # only some seeds
+#   condor_submit scripts/chtc/train.sub NETID=<netid> CONFIG=rma_friction_teacher            # seeds 0 1 2
+#   condor_submit scripts/chtc/train.sub NETID=<netid> CONFIG=m3_friction_h15 "SEEDS=3, 4"
+#   condor_submit scripts/chtc/train.sub NETID=<netid> CONFIG=m0_stock_go1 SEEDS=0        # only some seeds
+#   condor_submit scripts/chtc/train.sub NETID=<netid> CONFIG=m3_friction_h15 SEEDS=3 RESUME=1  # continue a cut-off run
 # Each run comes back as out/<CONFIG>_s<SEED>/ (config.json, params.pkl, progress.jsonl, checkpoints/).
 # Runs always start with --resume, so a resubmitted job continues from its newest checkpoint.
 
@@ -16,6 +16,9 @@ endif
 if ! defined IMAGE
   IMAGE = drdiag_v1.sif
 endif
+if ! defined IMAGE_URL
+  IMAGE_URL = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+endif
 if ! defined CONFIG
   CONFIG = m3_friction_h15
 endif
@@ -26,7 +29,7 @@ endif
 RUN = $(CONFIG)_s$(SEED)
 
 universe        = container
-container_image = osdf:///chtc/staging/$SUBSTR(NETID,0,1)/$(NETID)/$(IMAGE)
+container_image = $(IMAGE_URL)
 
 executable = scripts/chtc/run.sh
 arguments  = scripts/train.py --config configs/$(CONFIG).json --seed $(SEED) --run_dir out/$(RUN) --resume
@@ -52,5 +55,7 @@ request_disk   = 20GB
 log    = logs/train_$(RUN)_$(Cluster).log
 output = logs/train_$(RUN)_$(Cluster).out
 error  = logs/train_$(RUN)_$(Cluster).err
+stream_output = true
+stream_error  = true
 
 queue SEED in ($(SEEDS))

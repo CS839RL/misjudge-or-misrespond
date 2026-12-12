@@ -1,0 +1,92 @@
+{
+  "run_name": "rma_motor_teacher",
+  "milestone": "M4",
+  "purpose": "RMA teacher for motor strength (docs/06 Q38, Q39): MLP on [newest actor-obs frame, true k] (obs.privileged); ranges, eval grid and fall rule as Shivam's motor_h15 (shivam/motor-strength), so its episodes pair with the MLP runs'. Patch recipients k 0.8 / 1.0 (common region, clear of the hole). 300M steps as the friction teacher.",
+  "env_name": "Go1JoystickFlatTerrain",
+  "env_overrides": {
+    "impl": "jax"
+  },
+  "ppo_overrides": {
+    "discounting": 0.97,
+    "num_timesteps": 300000000,
+    "num_evals": 11,
+    "network_factory": {
+      "policy_kind": "rma_teacher",
+      "frame_size": 45,
+      "policy_hidden_layer_sizes": [
+        512,
+        256,
+        128
+      ],
+      "policy_obs_key": "state",
+      "value_hidden_layer_sizes": [
+        512,
+        256,
+        128
+      ],
+      "value_obs_key": "privileged_state"
+    }
+  },
+  "obs": {
+    "strip_linvel": true,
+    "history_len": 15,
+    "privileged": true
+  },
+  "fall": {
+    "rule": "height_tilt",
+    "min_trunk_height": 0.15,
+    "max_tilt_deg": 60
+  },
+  "domain_randomization": {
+    "type": "motor_regions",
+    "train_range": [
+      0.45,
+      1.1
+    ],
+    "hole": [
+      0.6,
+      0.7
+    ],
+    "rare_band": [
+      0.45,
+      0.5
+    ],
+    "rho_rare": 0.05
+  },
+  "eval": {
+    "values": [
+      0.3,
+      0.35,
+      0.4,
+      0.425,
+      0.45,
+      0.475,
+      0.5,
+      0.55,
+      0.6,
+      0.625,
+      0.65,
+      0.675,
+      0.7,
+      0.75,
+      0.85,
+      1.0,
+      1.1,
+      1.2
+    ],
+    "episodes_per_value": 128,
+    "seconds": 20.0,
+    "commands": "random",
+    "deltas_s": [
+      0.25,
+      0.5,
+      1.0
+    ]
+  },
+  "seed": 0,
+  "m4": {
+    "recipients": "0.8,1.0",
+    "targets": "0.45,0.55,0.75,0.9,1.1",
+    "decode_ranges": "0.45:0.75,0.75:1.1"
+  }
+}
