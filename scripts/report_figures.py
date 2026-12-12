@@ -41,7 +41,7 @@ def load_eval(path_fmt):
 
 
 def fig_teacher_student():
-    fig, axes = plt.subplots(1, 3, figsize=(7.0, 1.9))
+    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.1))
     for ax, (prop, label, stem) in zip(axes, PROPS):
         st = load_eval(f"{R}/{stem}_s{{s}}/student_m4/eval/episodes.parquet")
         te = load_eval(f"{R}/{stem}_teacher_s{{s}}_eval/episodes.parquet")
@@ -52,8 +52,9 @@ def fig_teacher_student():
             ax.plot(r.index, 100 * r.values, color=c, marker=m, ms=3.5, ls=ls, label=name)
         ax.set_xlim(*XLIM[prop]); ax.set_xlabel(label); ax.set_ylim(bottom=-2)
     axes[0].set_ylabel("fall rate (%)")
-    axes[0].legend(loc="upper right", fontsize=7)
-    fig.tight_layout(pad=0.3)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=2, fontsize=7, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(pad=0.3, rect=(0, 0, 1, 0.9))
     fig.savefig(OUT / "teacher_student.pdf")
 
 
