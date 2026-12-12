@@ -15,8 +15,9 @@
 
 \title{\vspace{-1.5em}Misjudge or Misrespond? Why Domain-Randomized Walking Robots Fall}
 \author{Amogh Dixit \quad Himil Vasava \quad Shivam Mittal\\
-\small Advanced Topics in Reinforcement Learning, Fall 2026, University of Wisconsin--Madison}
-\date{}
+\small Advanced Topics in Reinforcement Learning, Fall 2026, University of Wisconsin--Madison\\
+\small Code: \url{https://github.com/CS839RL/misjudge-or-misrespond}}
+\date{\vspace{-1.5em}}
 
 \begin{document}
 \maketitle
@@ -243,15 +244,15 @@ Table~\ref{tab:ablation} removes components one at a time for friction. Memory d
 
 \section{Discussion}
 
-\textbf{Strengths.} Every fall in the project replays bit for bit, so every counterfactual is a true counterfactual of the same physics. All comparisons are paired by episode, which gives tight confidence intervals with three seeds. Random-weight and random-direction controls caught two false positives: friction looked readable from the MLP until a random network read it just as well, and per-fall saves looked like misjudgments until random estimates saved as often.
+\textbf{Strengths.} Every fall replays bit for bit, so every counterfactual runs on exactly the same physics. All comparisons are paired by episode, which gives tight confidence intervals with three seeds. Random-weight and random-direction controls caught two false positives: friction looked readable from the MLP until a random network read it just as well, and per-fall saves looked like misjudgments until random estimates saved as often.
 
-\textbf{Limitations.} We used 3 seeds per cell rather than the 5 that Patterson et al.\ recommend, and we report per-seed consistency to compensate. Fall rates differ slightly between GPU models, so absolute numbers are specific to the A100-80GB, while all comparisons are within it. The friction estimate is coarse below $\mu=0.2$, where it was never trained, which limits the friction supervisor. The supervisor thresholds were set by hand from held-out estimates and not tuned. We did not train the GRU policy from the proposal, because Brax PPO is feed-forward, and the $H=15$ result is confounded with its longer budget.
+\textbf{Limitations.} We used 3 seeds per cell rather than the 5 that Patterson et al.\ recommend, and we report per-seed consistency to compensate. Fall rates differ slightly between GPU models, so absolute numbers are specific to the A100-80GB, while all comparisons are within it. The friction estimate is coarse below $\mu=0.2$, where it was never trained, which limits the friction supervisor. The supervisor thresholds were set by hand, not tuned. We did not train the GRU policy from the proposal, because Brax PPO is feed-forward, and the $H=15$ result is confounded with its longer budget.
 
 \section{Conclusion and Future Work}
 
-Domain-randomized walking policies in our study mostly fall because they respond badly to conditions they have correctly sensed, not because they misjudge the physics. A perfect estimate removes at most about 6\% of beyond-range falls and none in the rare bands. The diagnosis still pays off: it predicts which fix works, and the fixes need no retraining. Asking for less speed reduces falls for every property, a cautious estimate helps only motor strength, and a supervisor that reads the robot's own estimate gets most of the benefit of slowing down while keeping full speed when conditions are easy. 
+Domain-randomized walking policies in our study mostly fall because they respond badly to conditions they have correctly sensed, not because they misjudge the physics. A perfect estimate removes at most about 6\% of beyond-range falls and no significant share in the rare bands. The diagnosis still pays off: it predicts which fix works, and the fixes need no retraining. Asking for less speed reduces falls for every property, a cautious estimate helps only motor strength, and a supervisor that reads the robot's own estimate gets most of the benefit of slowing down while keeping full speed when conditions are easy. 
 
-\textbf{Future work.} The hand-set threshold could be replaced by a learned controller that sets speed and turning rate continuously, trained with constrained RL to walk as far as possible under a budget on falls, with our replayed fall states as its hardest training cases. An adaptation module that also reports its own uncertainty would let the robot slow down when it does not know the conditions, which addresses both the coarse friction estimate and the delay at the start of an episode. A minimal repair is another direction: instead of a new training run, edit only the layers after the estimate, using the exact states our replay shows the robot falls from. Finally, the supervisor uses only signals a real robot has, so it can run on a physical Go1 to test whether the estimate and its thresholds survive the gap between simulation and hardware.
+\textbf{Future work.} The hand-set threshold could be replaced by a learned controller that sets speed and turning rate continuously, trained with constrained RL to walk as far as possible under a budget on falls, with our replayed fall states as its hardest training cases. An adaptation module that also reports its own uncertainty would let the robot slow down when it does not know the conditions, which addresses both the coarse friction estimate and the delay at the start of an episode. A minimal repair could edit only the layers after the estimate, using the exact states our replay shows the robot falls from, instead of retraining. Finally, the supervisor uses only signals a real robot has, so it can run on a physical Go1 to test whether the estimate and its thresholds survive the gap between simulation and hardware.
 
 \section*{AI Usage}
 We used Claude Code (Anthropic) as a coding assistant to write and debug code, run and summarise experiments, make figures and draft text. We chose the research question and the experiments to run, analysed and interpreted every result and edited the text ourselves.
